@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <title>Plan Do See 다이어리</title>
+</head>
+
+<body>
+
+{% macro fields(p) %}
+
+<p>
+    <label>계획명
+        <input name="title"
+               maxlength="100"
+               required
+               value="{{ p.title }}">
+    </label>
+</p>
+
+<p>
+    <label>시작일
+        <input type="date"
+               name="start_date"
+               required
+               value="{{ p.start_date }}">
+    </label>
+
+    <label>종료일
+        <input type="date"
+               name="end_date"
+               required
+               value="{{ p.end_date }}">
+    </label>
+</p>
+
+<p>
+    <label>우선순위
+        <select name="priority">
+            {% for level in ['높음','보통','낮음'] %}
+            <option
+                {% if level == p.get('priority','보통') %}
+                selected
+                {% endif %}>
+                {{ level }}
+            </option>
+            {% endfor %}
+        </select>
+    </label>
+</p>
+
+<p>
+    <label>성공 기준
+        <input name="success_rule"
+               required
+               maxlength="300"
+               value="{{ p.success_rule }}">
+    </label>
+</p>
+
+<p>
+    <label>예상 시간(분)
+        <input type="number"
+               min="1"
+               max="1000000"
+               name="expected_min"
+               required
+               value="{{ p.expected_min }}">
+    </label>
+</p>
+
+{% endmacro %}
+
+<h1>Plan Do See 다이어리</h1>
+
+<p>
+    지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요
+</p>
+
+<hr>
+
+<h2>새 계획 등록</h2>
+
+<form method="post" action="/plans">
+    {{ fields({}) }}
+    <button type="submit">계획 등록</button>
+</form>
+
+<hr>
+
+<h2>등록된 계획</h2>
+
+{% for history in groups %}
+
+    {% set p = history[0] %}
+
+    <section id="plan-{{ p.plan_id }}">
+
+        <h3>계획 #{{ p.plan_id }} · {{ p.title }}</h3>
+
+        <p>기간 | {{ p.start_date }} ~ {{ p.end_date }}</p>
+
+        <p>우선순위 | {{ p.priority }}</p>
+
+        <p>예상 시간 | {{ p.expected_min }}분</p>
+
+        <p>성공 기준 | {{ p.success_rule }}</p>
+
+        <details>
+            <summary>이 계획 수정</summary>
+
+            <form method="post" action="/plans">
+
+                <input type="hidden"
+                       name="plan_id"
+                       value="{{ p.plan_id }}">
+
+                <input type="hidden"
+                       name="version"
+                       value="{{ p.version }}">
+
+                {{ fields(p) }}
+
+                <button type="submit">수정 저장</button>
+
+            </form>
+        </details>
+
+        <h3>수정 이력 · {{ history|length }}건</h3>
+
+        {% for v in history %}
+
+        <fieldset>
+
+            <legend>
+                v{{ v.version }}
+                {% if loop.first %}현재{% endif %}
+                {% if loop.last %}최초{% endif %}
+            </legend>
+
+            <p>계획명 | {{ v.title }}</p>
+
+            <p>기간 | {{ v.start_date }} ~ {{ v.end_date }}</p>
+
+            <p>우선순위 | {{ v.priority }}</p>
+
+            <p>예상 시간 | {{ v.expected_min }}분</p>
+
+            <p>성공 기준 | {{ v.success_rule }}</p>
+
+            <p>저장 시각 | {{ v.saved_at }}</p>
+
+        </fieldset>
+
+        {% endfor %}
+
+    </section>
+
+    <hr>
+
+{% else %}
+
+    <p>아직 등록한 계획이 없습니다.</p>
+
+{% endfor %}
+
+</body>
+</html>

@@ -15,3 +15,26 @@ CREATE TABLE IF NOT EXISTS plan_versions (
     saved_at TEXT NOT NULL,
     PRIMARY KEY (plan_id, version)
 );
+
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY,
+    plan_id INTEGER NOT NULL REFERENCES plans(id),
+    title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+    due_date TEXT NOT NULL,
+    priority TEXT NOT NULL CHECK (
+        priority IN ('높음','보통','낮음')
+    ),
+    tags TEXT NOT NULL DEFAULT '',
+    expected_min INTEGER NOT NULL CHECK (expected_min > 0),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_tasks_plan_due
+    ON tasks(plan_id, deleted_at, due_date, id);
+
+CREATE TABLE IF NOT EXISTS task_completions (
+    task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
+    completed_at TEXT NOT NULL
+);

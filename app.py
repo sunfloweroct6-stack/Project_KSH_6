@@ -2,7 +2,10 @@ from datetime import date
 from flask import Flask, redirect, render_template, request, url_for
 from storage import read_plans, save_plan
 
+from task_routes import tasks_bp
+
 app = Flask(__name__)
+app.register_blueprint(tasks_bp)
 
 
 @app.get("/")

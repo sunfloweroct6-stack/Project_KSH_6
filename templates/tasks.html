@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{{ p.title }} · 할 일 관리</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+</head>
+<body>
+{% macro form_fields(v, action) %}
+<div class="form-grid">
+  <label class="span">할 일 이름
+    <input name="title" value="{{ v.get('title','') }}" required placeholder="할 일을 입력하세요">
+  </label>
+  <label>마감일
+    <input name="due_date" type="date" value="{{ v.get('due_date',p.end_date) }}" required>
+  </label>
+  <label>우선순위
+    <select name="priority">
+      {% for level in priorities %}
+      <option value="{{ level }}" {% if v.get('priority','보통') == level %}selected{% endif %}>{{ level }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>예상 시간(분)
+    <input name="expected_min" value="{{ v.get('expected_min','') }}" type="number" min="1" step="1" required placeholder="30">
+  </label>
+  <label class="span">태그 <span class="muted">· 쉼표로 구분</span>
+    <input name="tags" value="{{ v.get('tags','') }}" placeholder="개발, 검증">
+  </label>
+</div>
+<button class="primary full" type="submit">{{ action }}</button>
+{% endmacro %}
+
+{% set root = url_for('tasks.board', plan_id=p.plan_id) %}
+<header class="top"><nav>
+  <b>PLAN / DO / SEE</b>
+  <a href="{{ url_for('home', _anchor='plan-' ~ p.plan_id) }}">계획 목록</a>
+</nav></header>
+<main>
+  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <section class="intro" aria-labelledby="title">
+    <div>
+      <div class="kicker">PLAN #{{ p.plan_id }} &nbsp; / &nbsp; {{ p.start_date }} ~ {{ p.end_date }}</div>
+      <h1 id="title">{{ p.title }}</h1>
+      <p>성공 기준 · {{ p.success_rule }}</p>
+    </div>
+    <div class="progress">
+      <div><span>완료</span><b>{{ done }} / {{ total }}건</b></div>
+      <progress value="{{ done }}" max="{{ total or 1 }}" aria-label="할 일 진행률"></progress>
+    </div>
+  </section>
+
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>할 일 추가</h2>
+      <form method="post" action="{{ url_for('tasks.add', plan_id=p.plan_id, **params) }}">
+        {{ form_fields(submitted if error and not editing else {}, '할 일 추가') }}
+      </form>
+    </aside>
+    <section class="work" aria-labelledby="list-heading">
+      <div class="panel">
+        <h2 id="list-heading">할 일 목록 <span class="muted">· {{ rows|length }}건</span></h2>
+        <form method="get" action="{{ root }}" class="filter">
+          <label class="query">검색
+            <input name="q" type="search" value="{{ filters.q }}" maxlength="200" placeholder="할 일 이름 또는 태그">
+          </label>
+          <label>상태
+            <select name="state">
+              <option value="">전체 상태</option>
+              {% for key, label in states.items() %}
+              <option value="{{ key }}" {% if filters.state == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>우선순위
+            <select name="priority">
+              <option value="">전체 순위</option>
+              {% for level in priorities %}
+              <option value="{{ level }}" {% if filters.priority == level %}selected{% endif %}>{{ level }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>정렬 기준
+            <select name="sort">
+              {% for key, label in sorts.items() %}
+              <option value="{{ key }}" {% if filters.sort == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <div class="apply"><button class="primary" type="submit">적용</button><a href="{{ root }}">초기화</a></div>
+        </form>
+        <p class="fine">{{ sorts[filters.sort] }}{% if filters.sort != 'recent' %} · 같으면 할 일 번호 오름차순{% else %} · 할 일 번호 내림차순{% endif %}</p>
+      </div>
+
+      {% for task in rows %}
+      {% set id = task.id %}
+      <article class="panel task" id="task-{{ id }}">
+        <div class="line">
+          <span class="state{% if task.late %} late{% endif %}">{{ '완료' if task.is_done else ('지연' if task.late else '진행 중') }}</span>
+          <span>우선순위 {{ task.priority }}</span><span class="number">#{{ id }}</span>
+        </div>
+        <h3>{{ task.title }}</h3>
+        <p class="meta">마감 {{ task.due_date }} &nbsp; · &nbsp; 예상 {{ task.expected_min }}분</p>
+        {% if task.tags %}<p class="tags">{% for tag in task.tags.split(',') %}<span>#{{ tag.strip() }}</span>{% endfor %}</p>{% endif %}
+        {% if task.is_done %}<p class="fine">완료 시각 · {{ task.completed_at[:16]|replace('T', ' ') }} (서울)</p>{% endif %}
+        <div class="actions">
+          <form method="post" action="{{ url_for('tasks.reopen' if task.is_done else 'tasks.complete', plan_id=p.plan_id, task_id=id, **params) }}">
+            <button type="submit" class="{{ 'secondary' if task.is_done else 'primary' }}">
+              {{ '완료 취소' if task.is_done else '완료 처리' }}
+            </button>
+          </form>
+          <details {% if editing == id %}open{% endif %}>
+            <summary>수정</summary>
+            <form method="post" action="{{ url_for('tasks.edit', plan_id=p.plan_id, task_id=id, **params) }}">
+              {{ form_fields(submitted if editing == id else task, '수정 저장') }}
+            </form>
+          </details>
+          <details>
+            <summary class="danger">삭제</summary>
+            <form method="post" action="{{ url_for('tasks.remove', plan_id=p.plan_id, task_id=id, **params) }}">
+              <p>‘{{ task.title }}’을 목록과 집계에서 제외할까요?</p>
+              <button type="submit" class="danger" name="confirm" value="yes">삭제 확인</button>
+            </form>
+          </details>
+        </div>
+      </article>
+      {% else %}
+      <div class="empty">
+        {% if total %}검색 조건에 맞는 할 일이 없습니다. <a href="{{ root }}">전체 보기</a>
+        {% else %}아직 등록한 할 일이 없습니다. 첫 할 일을 추가하세요.{% endif %}
+      </div>
+      {% endfor %}
+      <p class="fine">서울 기준 {{ today }} · 진행 중에는 지연된 할 일도 포함됩니다.</p>
+    </section>
+  </div>
+</main>
+</body>
+</html>

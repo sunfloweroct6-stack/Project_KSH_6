@@ -99,6 +99,7 @@
     <section id="plan-{{ p.plan_id }}">
 
         <h3>계획 #{{ p.plan_id }} · {{ p.title }}</h3>
+        <p><a href="{{ url_for('tasks.board', plan_id=p.plan_id) }}">할 일 관리</a></p>
 
         <p>기간 | {{ p.start_date }} ~ {{ p.end_date }}</p>
 

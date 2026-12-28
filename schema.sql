@@ -38,3 +38,15 @@ CREATE TABLE IF NOT EXISTS task_completions (
     task_id INTEGER PRIMARY KEY REFERENCES tasks(id),
     completed_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS execution_logs (
+    id INTEGER PRIMARY KEY,
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    started_at TEXT NOT NULL,
+    ended_at TEXT NOT NULL,
+    actual_min INTEGER NOT NULL CHECK (actual_min > 0),
+    blocker TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    CHECK (ended_at > started_at),
+    UNIQUE (task_id, started_at, ended_at)
+);

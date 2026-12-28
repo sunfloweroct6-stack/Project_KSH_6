@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>실행 기록 · {{ task.title }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+  <style>
+    .run-form { display:grid; gap:1rem; min-width:0; }
+    .run-form textarea { display:block; font:inherit; font-weight:400; font-size:1rem;
+      width:100%; margin-top:.35rem; border:1px solid #babcc3; padding:.65rem;
+      border-radius:8px; resize:vertical; }
+    .run-form input { max-width:100%; font-size:.96rem }
+    .total { margin:0 0 1.2rem; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+    .total div { padding:0 1.1rem; border-left:1px solid var(--line); }
+    .total div:first-child { border:0; padding-left:0; }
+    .total dt { font-size:.9rem; color:var(--muted); }
+    .total dd { margin:0; font-weight:700; font-size:clamp(1.2rem,3vw,1.85rem); }
+    .reason { white-space:pre-wrap; margin:.8rem 0; }
+    .history { display:grid; gap:1rem; min-width:0; }
+    .entry { border-bottom:1px solid var(--line); padding-bottom:1rem; }
+    .entry:last-child { border:0; padding-bottom:0; }
+    .entry time { display:inline-block; }
+    .entry h3 { font-size:1.05rem; }
+    .done-link { display:inline-block; margin-top:.6rem; }
+    .run-grid { grid-template-columns:minmax(325px,1fr) minmax(0,1.4fr); }
+    @media(max-width:820px){.run-grid {grid-template-columns:minmax(0,1fr)}}
+    @media(max-width:500px){.total div {padding:0 .45rem}.total dt{font-size:.82rem}}
+  </style>
+</head>
+<body>
+{% set base = url_for('tasks.board', plan_id=task.plan_id, _anchor='task-' ~ task.id, **params) %}
+{% macro fields(data, button) %}
+  <label>시작 일시
+    <input type="datetime-local" name="started_at" step="60" required
+           value="{{ data.get('started_at','')[:16] }}">
+  </label>
+  <label>종료 일시
+    <input type="datetime-local" name="ended_at" step="60" required
+           value="{{ data.get('ended_at','')[:16] }}">
+  </label>
+  <label>막힘 사유 <span class="muted">· 선택</span>
+    <textarea name="blocker" rows="3" placeholder="막힌 일이 없으면 비워 두세요.">{{ data.get('blocker','') }}</textarea>
+  </label>
+  <button class="primary" type="submit">{{ button }}</button>
+{% endmacro %}
+<header class="top"><nav><b>PLAN / DO / SEE</b><a href="{{ base }}">할 일 목록</a></nav></header>
+<main>
+  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <section class="intro">
+    <div>
+      <div class="kicker">PLAN #{{ task.plan_id }} · {{ task.plan_title }} &nbsp; / &nbsp; 할 일 #{{ task.id }}</div>
+      <h1>{{ task.title }}</h1>
+      <p>마감 {{ task.due_date }} · 서울 시간 기준</p>
+      <a class="done-link" href="{{ url_for('tasks.board', plan_id=task.plan_id, state='done') }}">이 계획의 완료 목록 · {{ totals.completed }} / {{ totals.planned }}건</a>
+    </div>
+  </section>
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+  {% if error %}<p class="notice error" role="alert">{{ error }}</p>{% endif %}
+  <div class="layout run-grid">
+    <aside class="panel">
+      <h2>실행 기록 추가</h2>
+      <form method="post" class="run-form"
+            action="{{ url_for('runs.save', plan_id=task.plan_id, task_id=task.id, **params) }}">
+        {{ fields(submitted if not editing else {}, '실행 기록 저장') }}
+      </form>
+      <p class="fine">시작부터 종료까지 분 단위로 계산합니다. 중간에 쉬었다면 작업한 구간을 나눠서 입력하세요.</p>
+      <p class="fine">할 일의 완료 상태는 목록에서 별도로 변경합니다.</p>
+    </aside>
+    <section class="panel">
+      <h2>이 할 일의 실행 내역 · {{ logs|length }}건</h2>
+      <dl class="total">
+        <div><dt>예상</dt><dd>{{ task.expected_min }}분</dd></div>
+        <div><dt>실제 합계</dt><dd>{{ actual }}분</dd></div>
+        <div><dt>실제 − 예상</dt><dd>{{ '%+d'|format(actual - task.expected_min) ~ '분' if logs else '—' }}</dd></div>
+      </dl>
+      <div class="history">
+      {% for log in logs %}
+        <article class="entry" id="log-{{ log.id }}">
+          <div class="line"><span class="state">{{ log.actual_min }}분</span>
+            <span class="number">기록 #{{ log.id }}</span></div>
+          <h3><time datetime="{{ log.started_at }}">{{ log.started_at[:16]|replace('T',' ') }}</time>
+            ~ <time datetime="{{ log.ended_at }}">{{ log.ended_at[:16]|replace('T',' ') }}</time></h3>
+          <p class="reason">막힘 사유 · {{ log.blocker or '없음' }}</p>
+          <details {% if editing == log.id %}open{% endif %}>
+            <summary>기록 수정</summary>
+            <form method="post" class="run-form" action="{{ url_for('runs.save', plan_id=task.plan_id, task_id=task.id, log_id=log.id, **params) }}">
+              {{ fields(submitted if editing == log.id else log, '수정 저장') }}
+            </form>
+          </details>
+        </article>
+      {% else %}
+        <p class="empty">아직 저장된 실행 기록이 없습니다.</p>
+      {% endfor %}
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

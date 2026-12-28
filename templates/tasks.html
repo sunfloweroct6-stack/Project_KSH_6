@@ -108,6 +108,7 @@
         {% if task.tags %}<p class="tags">{% for tag in task.tags.split(',') %}<span>#{{ tag.strip() }}</span>{% endfor %}</p>{% endif %}
         {% if task.is_done %}<p class="fine">완료 시각 · {{ task.completed_at[:16]|replace('T', ' ') }} (서울)</p>{% endif %}
         <div class="actions">
+          <a class="run-link" style="display:inline-flex;align-items:center;min-height:42px;padding:0 .65rem;font-weight:600" href="{{ url_for('runs.page', plan_id=p.plan_id, task_id=id, **params) }}">실행 기록</a>
           <form method="post" action="{{ url_for('tasks.reopen' if task.is_done else 'tasks.complete', plan_id=p.plan_id, task_id=id, **params) }}">
             <button type="submit" class="{{ 'secondary' if task.is_done else 'primary' }}">
               {{ '완료 취소' if task.is_done else '완료 처리' }}

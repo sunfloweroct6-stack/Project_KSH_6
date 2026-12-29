@@ -1,0 +1,342 @@
+{
+  "schema_version": 2,
+  "engine": "SQLite",
+  "timezone": "Asia/Seoul",
+  "time_unit": "minute",
+  "date_rules": {
+    "date": "YYYY-MM-DD. 서울의 달력 날짜이며 종료일은 시작일 이상이다. 마감일 필터는 양쪽 경계를 포함한다.",
+    "timestamp": "ISO 8601 with UTC offset. 서울 기준 초 단위로 저장한다. execution_logs.created_at은 기존 초 단위와 새 마이크로초 단위를 모두 허용한다.",
+    "interval": "서울 시각으로 시작과 종료를 분 단위로 입력한다. 종료는 시작보다 늦어야 한다. actual_min은 경과 초를 60으로 나눈 정수 분이다.",
+    "late": "서울의 오늘보다 마감일이 이른 미완료 할 일이다. 저장된 회고와 현재 수치는 다를 수 있다."
+  },
+  "tables": {
+    "plans": {
+      "description": "계획의 고유 번호와 생성 시각",
+      "primary_key": [
+        "id"
+      ],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "created_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [],
+      "unique": [],
+      "indexes": {},
+      "checks": []
+    },
+    "plan_versions": {
+      "description": "등록과 수정 이력. 같은 계획에서 가장 큰 version이 현재 버전이고 1은 최초 버전이다.",
+      "primary_key": [
+        "plan_id",
+        "version"
+      ],
+      "columns": {
+        "plan_id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "version": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "title": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "start_date": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "date"
+        },
+        "end_date": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "date"
+        },
+        "priority": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "success_rule": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "expected_min": {
+          "type": "INTEGER",
+          "nullable": false,
+          "unit": "minute"
+        },
+        "saved_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [
+        {
+          "column": "plan_id",
+          "references": "plans.id"
+        }
+      ],
+      "unique": [],
+      "indexes": {},
+      "checks": [
+        "(version >= 1)",
+        "(end_date >= start_date)",
+        "(priority IN ('높음','보통','낮음'))",
+        "(expected_min > 0)"
+      ]
+    },
+    "tasks": {
+      "description": "계획별 할 일. deleted_at이 NULL인 항목만 현재 목록과 회고에 포함한다.",
+      "primary_key": [
+        "id"
+      ],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "plan_id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "title": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "due_date": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "date"
+        },
+        "priority": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "tags": {
+          "type": "TEXT",
+          "nullable": false,
+          "default_sql": "''"
+        },
+        "expected_min": {
+          "type": "INTEGER",
+          "nullable": false,
+          "unit": "minute"
+        },
+        "created_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        },
+        "updated_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        },
+        "deleted_at": {
+          "type": "TEXT",
+          "nullable": true,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [
+        {
+          "column": "plan_id",
+          "references": "plans.id"
+        }
+      ],
+      "unique": [],
+      "indexes": {
+        "idx_tasks_plan_due": [
+          "plan_id",
+          "deleted_at",
+          "due_date",
+          "id"
+        ]
+      },
+      "checks": [
+        "(length(trim(title)) > 0)",
+        "(priority IN ('높음','보통','낮음'))",
+        "(expected_min > 0)"
+      ]
+    },
+    "task_completions": {
+      "description": "현재 완료한 할 일당 최대 한 행이다. 완료 취소 시 이 행을 지운다.",
+      "primary_key": [
+        "task_id"
+      ],
+      "columns": {
+        "task_id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "completed_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [
+        {
+          "column": "task_id",
+          "references": "tasks.id"
+        }
+      ],
+      "unique": [],
+      "indexes": {},
+      "checks": []
+    },
+    "execution_logs": {
+      "description": "할 일별 작업 구간. 같은 할 일에 시작과 종료가 모두 같은 구간은 한 번만 저장한다. 시각 수정 시 실제 분을 다시 계산한다. 삭제 확인을 거친 실행 기록은 해당 행만 영구 삭제한다. 저장 당시 회고 수치는 유지한다.",
+      "primary_key": [
+        "id"
+      ],
+      "columns": {
+        "id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "task_id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "started_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        },
+        "ended_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        },
+        "actual_min": {
+          "type": "INTEGER",
+          "nullable": false,
+          "unit": "minute"
+        },
+        "blocker": {
+          "type": "TEXT",
+          "nullable": false,
+          "default_sql": "''"
+        },
+        "created_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [
+        {
+          "column": "task_id",
+          "references": "tasks.id"
+        }
+      ],
+      "unique": [
+        [
+          "task_id",
+          "started_at",
+          "ended_at"
+        ]
+      ],
+      "indexes": {},
+      "checks": [
+        "(actual_min > 0)",
+        "(ended_at > started_at)"
+      ]
+    },
+    "reviews": {
+      "description": "한 계획의 개선점과 저장 당시 수치. 다음 계획과 연결한 뒤에는 회고를 고정한다.",
+      "primary_key": [
+        "plan_id"
+      ],
+      "columns": {
+        "plan_id": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "improvement": {
+          "type": "TEXT",
+          "nullable": false
+        },
+        "revision": {
+          "type": "INTEGER",
+          "nullable": false
+        },
+        "saved_at": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "timestamp"
+        },
+        "snapshot_json": {
+          "type": "TEXT",
+          "nullable": false,
+          "format": "JSON string"
+        },
+        "next_plan_id": {
+          "type": "INTEGER",
+          "nullable": true
+        },
+        "applied_at": {
+          "type": "TEXT",
+          "nullable": true,
+          "format": "timestamp"
+        }
+      },
+      "foreign_keys": [
+        {
+          "column": "next_plan_id",
+          "references": "plans.id"
+        },
+        {
+          "column": "plan_id",
+          "references": "plans.id"
+        }
+      ],
+      "unique": [
+        [
+          "next_plan_id"
+        ]
+      ],
+      "indexes": {},
+      "checks": [
+        "(length(trim(improvement)) BETWEEN 1 AND 200)",
+        "(revision >= 1)",
+        "(next_plan_id IS NULL OR next_plan_id <> plan_id)",
+        "((next_plan_id IS NULL) = (applied_at IS NULL))"
+      ]
+    }
+  },
+  "relationships": [
+    "plan_versions.plan_id -> plans.id",
+    "tasks.plan_id -> plans.id",
+    "task_completions.task_id -> tasks.id",
+    "execution_logs.task_id -> tasks.id",
+    "reviews.next_plan_id -> plans.id",
+    "reviews.plan_id -> plans.id"
+  ],
+  "review_rules": {
+    "planned": "삭제하지 않은 할 일 수",
+    "completed": "그중 현재 완료 행이 있는 할 일 수",
+    "late": "그중 지연된 미완료 할 일 수",
+    "blocked": "공백을 제외한 막힘 사유가 한 번 이상 있는 서로 다른 할 일 수",
+    "expected_min": "대상 할 일의 예상 분 합계",
+    "actual_min": "대상 할 일에 속한 실행 기록의 실제 분 합계",
+    "delta": "actual_min - expected_min. 대상이 없으면 모든 값은 0이다.",
+    "snapshot_json": "저장 당시 plan_version과 위 일곱 정수를 담은 JSON 문자열이다."
+  },
+  "export": {
+    "encoding": "UTF-8",
+    "visible": "모든 계획과 이력, 활성 할 일, 활성 할 일의 완료와 실행, 저장된 회고를 포함한다.",
+    "full": "로컬 전체 파일에는 삭제 표시된 할 일 및 해당 실행도 포함한다.",
+    "exported_at": "파일 생성 시각. 서울 시간대 오프셋 및 마이크로초 포함. 영속성 비교에서 제외한다."
+  }
+}

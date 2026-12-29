@@ -5,11 +5,13 @@ from storage import read_plans, save_plan
 from task_routes import tasks_bp
 from execution_routes import runs_bp
 from review_routes import reviews_bp
+from diary_export import exports_bp
 
 app = Flask(__name__)
 app.register_blueprint(tasks_bp)
 app.register_blueprint(runs_bp)
 app.register_blueprint(reviews_bp)
+app.register_blueprint(exports_bp)
 
 
 @app.get("/")

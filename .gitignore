@@ -11,3 +11,4 @@ instance/
 *.key
 evidence/
 exports/
+pds-diary-*.json

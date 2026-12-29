@@ -71,3 +71,16 @@ header.top { position:sticky; top:0; z-index:10; }
   header.top { position:static; }
   html { scroll-padding-top:1rem; }
 }
+
+/* 카드 5. 웹에서 볼 수 있는 계획과 기록을 한 파일로 받는다. */
+.diary .diary-export { display:grid; gap:.45rem; justify-items:end; text-align:right; }
+.diary .diary-export a {
+  display:inline-flex; align-items:center; gap:.5rem; padding:.55rem 1rem; min-height:44px;
+  border:1px solid var(--ink); background:white; border-radius:9px;
+  color:var(--ink); font-weight:650; text-decoration:none;
+}
+.diary .diary-export a:hover { color:white; background:var(--ink); }
+@media(max-width:900px) {
+  .diary .intro { align-items:flex-start; flex-direction:column; gap:.6rem; }
+  .diary .diary-export { justify-items:start; text-align:left; }
+}

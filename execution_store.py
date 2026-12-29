@@ -1,17 +1,21 @@
-"""카드 3. 시각은 서울 기준, 실제 소요 시간의 단위는 분."""
+"""실행 기록 관리. 시각은 서울 기준, 실제 소요 시간의 단위는 분."""
 from contextlib import closing
+from hashlib import sha256
+import json
+import re
 from datetime import datetime
 from storage import SEOUL, connect
 
 
 def _time(text):
     # HTML datetime-local의 분 단위 입력값을 서울 시각으로 해석한다.
+    if not isinstance(text, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::00(?:[.]0{1,6})?)?", text.strip()):
+        raise ValueError("시작·종료 일시를 분 단위로 입력하세요. 초가 있다면 00이어야 합니다.")
     try:
-        dt = datetime.fromisoformat(text)
+        dt = datetime.fromisoformat(text.strip())
     except (TypeError, ValueError):
         raise ValueError("시작과 종료 날짜 및 시각을 모두 입력하세요.") from None
-    if dt.tzinfo is not None or text != dt.isoformat(timespec="minutes"):
-        raise ValueError("시각은 서울 기준으로 분까지 입력하세요.")
     return dt.replace(tzinfo=SEOUL)
 
 
@@ -39,7 +43,41 @@ def read_executions(plan_id, task_id):
         return task, [dict(row) for row in rows]
 
 
-def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=None):
+class StaleLog(ValueError):
+    """화면에 표시한 이후 원본이 달라진 경우."""
+
+
+def log_stamp(row):
+    # 화면에 불러온 행과 DB의 현재 행을 비교하는 용도이다.
+    keys = ("id", "task_id", "created_at", "started_at", "ended_at", "actual_min", "blocker")
+    return sha256(json.dumps([row[k] for k in keys]).encode("utf-8")).hexdigest()
+
+
+def _current(db, task_id, log_id, stamp):
+    row = db.execute("""
+        SELECT * FROM execution_logs WHERE id=? AND task_id=?
+    """, (log_id, task_id)).fetchone()
+    if not row:
+        raise LookupError("실행 기록을 찾을 수 없습니다.")
+    if stamp is not None and stamp != log_stamp(row):
+        raise StaleLog("다른 화면에서 이 기록을 변경했습니다. 최신 내용을 확인하고 다시 시도하세요.")
+    return row
+
+
+def delete_execution(plan_id, task_id, log_id, stamp):
+    """계획과 할 일에 속한, 확인 화면에서 본 실행 한 건만 삭제한다."""
+    with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        _task(db, plan_id, task_id)
+        row = _current(db, task_id, log_id, stamp or "")
+        affected = db.execute(
+            "DELETE FROM execution_logs WHERE id=? AND task_id=?", (row["id"], task_id)
+        ).rowcount
+        if affected != 1:
+            raise LookupError("실행 기록을 찾을 수 없습니다.")
+
+
+def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=None, *, stamp=None):
     """같은 할 일에 같은 구간을 두 번 제출하면 한 건만 저장한다."""
     start, end = _time(started_at), _time(ended_at)
     if end <= start:
@@ -50,6 +88,10 @@ def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=No
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         _task(db, plan_id, task_id)
+        if log_id is not None:
+            current = _current(db, task_id, log_id, stamp)
+            if values == tuple(current[k] for k in ("started_at", "ended_at", "actual_min", "blocker")):
+                return "unchanged"
         same = db.execute("""
             SELECT id, blocker FROM execution_logs
             WHERE task_id = ? AND started_at = ? AND ended_at = ?
@@ -57,9 +99,9 @@ def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=No
         if same and same["id"] != log_id:
             if log_id is None and same["blocker"] == values[3]:
                 return "same"
-            raise ValueError("동일한 시간 구간이 있습니다. 해당 기록의 수정을 이용하세요.")
+            raise ValueError(f"기록 #{same['id']}와 시작·종료 시각이 같습니다. 두 기록의 시간을 확인하세요.")
         if log_id is None:
-            now = datetime.now(SEOUL).isoformat(timespec="seconds")
+            now = datetime.now(SEOUL).isoformat(timespec="microseconds")
             db.execute("""
                 INSERT INTO execution_logs
                     (task_id, started_at, ended_at, actual_min, blocker, created_at)

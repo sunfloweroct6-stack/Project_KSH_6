@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ p.title }} · 회고</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='diary.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='review.css') }}">
+</head>
+<body>
+{% set pid = p.plan_id %}
+{% set root = url_for('reviews.page', plan_id=pid) %}
+{% macro minutes(value, sign=False) -%}
+  {{ '+' if sign and value > 0 else '' }}{{ value }}분
+{%- endmacro %}
+{% macro stamp(value) -%}
+  {{ value[:16]|replace('T', ' ') }}
+{%- endmacro %}
+<header class="top"><nav>
+  {% include '_brand.html' %}
+  <div><a href="{{ url_for('home', _anchor='plan-' ~ pid) }}">계획 목록</a>
+    <a href="{{ url_for('tasks.board', plan_id=pid) }}">할 일 관리</a></div>
+</nav></header>
+<main>
+  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <section class="intro">
+    <div>
+      <div class="kicker">PLAN #{{ pid }} &nbsp; / &nbsp; {{ p.start_date }} ~ {{ p.end_date }}</div>
+      <h1>{{ p.title }} · 회고</h1>
+      <p>성공 기준 · {{ p.success_rule }}</p>
+      {% if pid in applied_notes %}<p class="fine">이전 회고에서 반영한 개선점 · {{ applied_notes[pid].improvement }}</p>{% endif %}
+    </div>
+    <a class="jump" href="#improve">다음 계획에 반영하기 ↓</a>
+  </section>
+  {% if error %}<p role="alert" class="notice error">{{ error }}</p>{% endif %}
+  <section class="scope" aria-label="조회 기간">
+    <div>
+      <strong>{% if period %}마감일 {{ period.get('start','처음') }} ~ {{ period.get('end','마지막') }}{% else %}계획 전체{% endif %}</strong>
+      <span class="muted"> · 서울 기준 {{ today }}</span>
+      <p class="meta">마감일로 할 일을 고르고, 선택한 할 일의 실행 기록은 날짜에 관계없이 모두 더해요.</p>
+    </div>
+    <form action="{{ root }}" method="get">
+      <input type="hidden" name="metric" value="{{ metric }}">
+      <label>마감일 시작<input type="date" name="start" value="{{ period.get('start','') }}"></label>
+      <label>마감일 종료<input type="date" name="end" value="{{ period.get('end','') }}"></label>
+      <button type="submit">조회</button>
+      <a href="{{ root }}">전체</a>
+    </form>
+  </section>
+  <section class="metrics" aria-label="회고 집계와 근거 기록 링크">
+    {% for key, pair in metrics.items() %}
+    <a class="panel metric {{ 'duration' if loop.index > 4 else '' }}" data-metric="{{ key }}"
+       href="{{ url_for('reviews.page', plan_id=pid, metric=key, _anchor='evidence', **period) }}"
+       {% if key == metric %}aria-current="true"{% endif %}>
+      <span>{{ pair[0] }} <span aria-hidden="true">↘</span></span>
+      <strong>{{ '+' if key == 'delta' and totals[key] > 0 else '' }}{{ totals[key] }}<small>{{ '건' if loop.index <= 4 else '분' }}</small></strong>
+    </a>
+    {% endfor %}
+  </section>
+  <p class="fine hint">수치를 누르면 아래에 해당 기록이 보여요. {% if totals.completed < totals.planned %}진행 중인 일도 포함해요. 남은 작업이 있으면 음수는 아직 기록하지 않은 시간일 수 있어요.{% endif %}</p>
+  <div class="review-grid">
+    <section class="panel" id="evidence" tabindex="-1">
+      <div class="kicker">01 &nbsp; / &nbsp; EVIDENCE</div>
+      <h2>{{ metrics[metric][0] }} 근거 · {% if metric in ['actual_min','expected_min','delta'] %}{{ minutes(totals[metric], metric == 'delta') }}{% else %}{{ totals[metric] }}건{% endif %}</h2>
+      <p class="meta">{{ metrics[metric][1] }}</p>
+      {% for row in evidence %}
+      <article class="record" data-task="{{ row.id }}">
+        <div class="line">
+          {% if row.completed %}<span class="state">완료</span>
+          {% elif row.late %}<span class="state late">지연</span>
+          {% else %}<span class="state">진행 중</span>{% endif %}
+          <span>마감 {{ row.due_date }}</span>
+          <span class="number">#{{ row.id }}</span>
+        </div>
+        <h3><a href="{{ url_for('tasks.board', plan_id=pid, _anchor='task-' ~ row.id) }}">{{ row.title }}</a></h3>
+        {% if row.completed_at %}<p class="meta">완료 {{ stamp(row.completed_at) }} (서울)</p>{% endif %}
+        <p class="amounts">예상 {{ minutes(row.expected_min) }} &nbsp;·&nbsp; 실제 {{ minutes(row.actual_min) }} &nbsp;·&nbsp; 차이 {{ minutes(row.delta, True) }}</p>
+        {% if metric in ['actual_min','delta','blocked'] %}
+          {% for log in row.logs if metric != 'blocked' or log.blocker.strip() %}
+          <div class="log">
+            <b><a href="{{ url_for('runs.page', plan_id=pid, task_id=row.id, _anchor='log-' ~ log.log_id) }}">기록 #{{ log.log_id }} · {{ minutes(log.actual_min) }}</a></b>
+            <p>{{ stamp(log.started_at) }} ~ {{ stamp(log.ended_at) }} (서울)</p>
+            {% if log.blocker.strip() %}<p>막힘 사유 · {{ log.blocker }}</p>{% endif %}
+          </div>
+          {% endfor %}
+        {% endif %}
+        <a class="log-link" href="{{ url_for('runs.page', plan_id=pid, task_id=row.id) }}">실행 기록 보기 →</a>
+      </article>
+      {% else %}
+      <p class="empty">이 수치에 해당하는 근거 기록이 없습니다.</p>
+      {% endfor %}
+    </section>
+    <section class="panel" id="improve" tabindex="-1">
+      <div class="kicker">02 &nbsp; / &nbsp; NEXT PLAN</div>
+      <h2>다음에 바꿀 한 가지</h2>
+      {% if saved %}<p class="notice" role="status">회고를 저장했습니다.</p>{% endif %}
+      {% if review %}
+      {% set s = review.snapshot %}
+      <div class="saved">
+        <span class="meta">저장한 개선점 · {{ stamp(review.saved_at) }} (서울)</span>
+        <p><strong>{{ review.improvement }}</strong></p>
+        <p class="fine">저장 당시 계획 전체 · 계획 버전 {{ s.plan_version }}<br>
+          계획 {{ s.planned }}건 · 완료 {{ s.completed }}건 · 지연 {{ s.late }}건 · 막힘 {{ s.blocked }}건<br>
+          예상 {{ minutes(s.expected_min) }} · 실제 {{ minutes(s.actual_min) }} · 차이 {{ minutes(s.delta, True) }}</p>
+      </div>
+      {% endif %}
+      {% if review and review.next_plan_id %}
+        <p>계획 #{{ review.next_plan_id }}에 반영했습니다.</p>
+        <a class="log-link" href="{{ url_for('tasks.board', plan_id=review.next_plan_id) }}">다음 계획에서 확인 →</a>
+      {% elif period %}
+        <p>개선점은 계획 전체의 수치와 함께 저장합니다.</p>
+        <a class="log-link" href="{{ root }}#improve">전체로 돌아가서 작성 →</a>
+      {% else %}
+        <form method="post" action="{{ url_for('reviews.save', plan_id=pid) }}">
+          <input type="hidden" name="revision" value="{{ review.revision if review else 0 }}">
+          <label>개선점 한 줄
+            <input name="improvement" required maxlength="200" placeholder="다음에는 무엇을 어떻게 바꿀까요?"
+              value="{{ submitted.get('improvement', review.improvement if review else '') }}">
+          </label>
+          <p class="fine">저장하면 지금의 집계도 함께 남아요. 상단의 수치는 이후 기록에 따라 바뀝니다.</p>
+          <button class="full {{ 'secondary' if review else 'primary' }}" type="submit">{{ '회고 다시 저장' if review else '회고 저장' }}</button>
+        </form>
+        {% if review %}
+        <div class="next">
+          <h3>새 계획에 적용</h3>
+          <p class="meta">위에 저장된 개선점이 새 계획의 별도 항목으로 연결됩니다. 적용 후에는 이 회고가 고정됩니다.</p>
+          <form method="post" action="{{ url_for('reviews.apply_note', plan_id=pid) }}">
+            <input type="hidden" name="revision" value="{{ review.revision }}">
+            <label>다음 계획명<input name="title" required maxlength="100" value="{{ submitted.get('title','') }}"></label>
+            <div class="pair">
+              <label>시작일<input name="start_date" type="date" required value="{{ submitted.get('start_date','') }}"></label>
+              <label>종료일<input name="end_date" type="date" required value="{{ submitted.get('end_date','') }}"></label>
+              <label>우선순위<select name="priority">
+              {% for level in ['높음','보통','낮음'] %}
+                <option {% if submitted.get('priority','보통') == level %}selected{% endif %}>{{ level }}</option>
+              {% endfor %}
+              </select></label>
+              <label>예상 시간(분)<input name="expected_min" type="number" required min="1" max="1000000" value="{{ submitted.get('expected_min','') }}"></label>
+            </div>
+            <label>성공 기준<input name="success_rule" required maxlength="300" value="{{ submitted.get('success_rule','') }}"></label>
+            <button class="primary full" type="submit">개선점을 반영해 다음 계획 등록</button>
+          </form>
+        </div>
+        {% endif %}
+      {% endif %}
+    </section>
+  </div>
+</main>
+</body>
+</html>

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{{ p.title }} · 할 일 관리</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='diary.css') }}">
 </head>
 <body>
 {% macro form_fields(v, action) %}
@@ -34,7 +35,7 @@
 
 {% set root = url_for('tasks.board', plan_id=p.plan_id) %}
 <header class="top"><nav>
-  <b>PLAN / DO / SEE</b>
+  {% include '_brand.html' %}
   <a href="{{ url_for('home', _anchor='plan-' ~ p.plan_id) }}">계획 목록</a>
 </nav></header>
 <main>
@@ -44,6 +45,13 @@
       <div class="kicker">PLAN #{{ p.plan_id }} &nbsp; / &nbsp; {{ p.start_date }} ~ {{ p.end_date }}</div>
       <h1 id="title">{{ p.title }}</h1>
       <p>성공 기준 · {{ p.success_rule }}</p>
+      <p style="margin-top:.65rem"><a href="{{ url_for('reviews.page', plan_id=p.plan_id) }}"><b>회고 보기 →</b></a></p>
+    {% if p.plan_id in applied_notes %}
+      {% set prior = applied_notes[p.plan_id] %}
+      <p class="notice"><b>반영한 개선점</b> · {{ prior.improvement }}
+        <a href="{{ url_for('reviews.page', plan_id=prior.plan_id, _anchor='improve') }}">계획 #{{ prior.plan_id }} 회고</a>
+      </p>
+    {% endif %}
     </div>
     <div class="progress">
       <div><span>완료</span><b>{{ done }} / {{ total }}건</b></div>

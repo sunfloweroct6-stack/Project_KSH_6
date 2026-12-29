@@ -50,3 +50,15 @@ CREATE TABLE IF NOT EXISTS execution_logs (
     CHECK (ended_at > started_at),
     UNIQUE (task_id, started_at, ended_at)
 );
+
+CREATE TABLE IF NOT EXISTS reviews (
+    plan_id INTEGER PRIMARY KEY REFERENCES plans(id),
+    improvement TEXT NOT NULL CHECK (length(trim(improvement)) BETWEEN 1 AND 200),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    saved_at TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL,
+    next_plan_id INTEGER UNIQUE REFERENCES plans(id),
+    applied_at TEXT,
+    CHECK (next_plan_id IS NULL OR next_plan_id <> plan_id),
+    CHECK ((next_plan_id IS NULL) = (applied_at IS NULL))
+);

@@ -1,171 +1,113 @@
 <!doctype html>
 <html lang="ko">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1">
-    <title>Plan Do See 다이어리</title>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Plan Do See 다이어리</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='diary.css') }}">
 </head>
-
-<body>
-
-{% macro fields(p) %}
-
-<p>
-    <label>계획명
-        <input name="title"
-               maxlength="100"
-               required
-               value="{{ p.title }}">
-    </label>
-</p>
-
-<p>
-    <label>시작일
-        <input type="date"
-               name="start_date"
-               required
-               value="{{ p.start_date }}">
-    </label>
-
-    <label>종료일
-        <input type="date"
-               name="end_date"
-               required
-               value="{{ p.end_date }}">
-    </label>
-</p>
-
-<p>
-    <label>우선순위
-        <select name="priority">
-            {% for level in ['높음','보통','낮음'] %}
-            <option
-                {% if level == p.get('priority','보통') %}
-                selected
-                {% endif %}>
-                {{ level }}
-            </option>
-            {% endfor %}
-        </select>
-    </label>
-</p>
-
-<p>
-    <label>성공 기준
-        <input name="success_rule"
-               required
-               maxlength="300"
-               value="{{ p.success_rule }}">
-    </label>
-</p>
-
-<p>
-    <label>예상 시간(분)
-        <input type="number"
-               min="1"
-               max="1000000"
-               name="expected_min"
-               required
-               value="{{ p.expected_min }}">
-    </label>
-</p>
-
+<body class="diary">
+{% macro fields(v) %}
+<div class="plan-fields">
+  <label class="span">계획명
+    <input name="title" maxlength="100" required value="{{ v.title }}" placeholder="계획 이름을 입력하세요">
+  </label>
+  <label>시작일<input type="date" name="start_date" value="{{ v.start_date }}" required></label>
+  <label>종료일<input type="date" name="end_date" value="{{ v.end_date }}" required></label>
+  <label>우선순위
+    <select name="priority">
+      {% for level in ['높음', '보통', '낮음'] %}
+        <option value="{{ level }}"{% if level == v.get('priority','보통') %} selected{% endif %}>{{ level }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>예상 시간(분)
+    <input type="number" name="expected_min" min="1" max="1000000" step="1"
+           required value="{{ v.expected_min }}" placeholder="분 단위">
+  </label>
+  <label class="span">성공 기준
+    <textarea name="success_rule" rows="3" maxlength="300" required
+              placeholder="어떤 결과가 나오면 성공인가요?">{{ v.success_rule }}</textarea>
+  </label>
+</div>
 {% endmacro %}
-
-<h1>Plan Do See 다이어리</h1>
-
-<p>
-    지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요
-</p>
-
-<hr>
-
-<h2>새 계획 등록</h2>
-
-<form method="post" action="/plans">
-    {{ fields({}) }}
-    <button type="submit">계획 등록</button>
-</form>
-
-<hr>
-
-<h2>등록된 계획</h2>
-
-{% for history in groups %}
-
-    {% set p = history[0] %}
-
-    <section id="plan-{{ p.plan_id }}">
-
-        <h3>계획 #{{ p.plan_id }} · {{ p.title }}</h3>
-        <p><a href="{{ url_for('tasks.board', plan_id=p.plan_id) }}">할 일 관리</a></p>
-
-        <p>기간 | {{ p.start_date }} ~ {{ p.end_date }}</p>
-
-        <p>우선순위 | {{ p.priority }}</p>
-
-        <p>예상 시간 | {{ p.expected_min }}분</p>
-
-        <p>성공 기준 | {{ p.success_rule }}</p>
-
-        <details>
-            <summary>이 계획 수정</summary>
-
-            <form method="post" action="/plans">
-
-                <input type="hidden"
-                       name="plan_id"
-                       value="{{ p.plan_id }}">
-
-                <input type="hidden"
-                       name="version"
-                       value="{{ p.version }}">
-
-                {{ fields(p) }}
-
-                <button type="submit">수정 저장</button>
-
-            </form>
-        </details>
-
-        <h3>수정 이력 · {{ history|length }}건</h3>
-
-        {% for v in history %}
-
-        <fieldset>
-
-            <legend>
-                v{{ v.version }}
-                {% if loop.first %}현재{% endif %}
-                {% if loop.last %}최초{% endif %}
-            </legend>
-
-            <p>계획명 | {{ v.title }}</p>
-
-            <p>기간 | {{ v.start_date }} ~ {{ v.end_date }}</p>
-
-            <p>우선순위 | {{ v.priority }}</p>
-
-            <p>예상 시간 | {{ v.expected_min }}분</p>
-
-            <p>성공 기준 | {{ v.success_rule }}</p>
-
-            <p>저장 시각 | {{ v.saved_at }}</p>
-
-        </fieldset>
-
-        {% endfor %}
-
+<header class="top"><nav aria-label="다이어리">
+  {% include '_brand.html' %}
+  <a href="#plan-list">등록된 계획 ↓</a>
+</nav></header>
+<main>
+  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <div class="intro">
+    <h1>Plan Do See 다이어리</h1>
+  </div>
+  <div class="layout plan-layout">
+    <section class="panel" id="new-plan" aria-labelledby="create-heading">
+      <h2 id="create-heading">새 계획 등록</h2>
+      <form method="post" action="{{ url_for('submit') }}">
+        {{ fields({}) }}
+        <button type="submit" class="primary full">계획 등록</button>
+      </form>
     </section>
-
-    <hr>
-
-{% else %}
-
-    <p>아직 등록한 계획이 없습니다.</p>
-
-{% endfor %}
-
+    <section id="plan-list" class="work" aria-labelledby="plans-heading">
+      <h2 id="plans-heading">등록된 계획 <span class="muted">· {{ groups|length }}건</span></h2>
+      {% for history in groups %}
+      {% set p = history[0] %}
+      <article id="plan-{{ p.plan_id }}" class="panel plan-card">
+        <div class="line">
+          <span class="kicker">PLAN #{{ p.plan_id }}</span>
+          <span class="number">v{{ p.version }}</span>
+        </div>
+        <h3>{{ p.title }}</h3>
+        <dl class="plan-facts">
+          <div><dt>기간</dt><dd>{{ p.start_date }} ~ {{ p.end_date }}</dd></div>
+          <div><dt>우선순위</dt><dd>{{ p.priority }}</dd></div>
+          <div><dt>예상 시간</dt><dd>{{ p.expected_min }}분</dd></div>
+        </dl>
+        <div class="goal"><span class="meta">성공 기준</span><p>{{ p.success_rule }}</p></div>
+        {% if p.plan_id in applied_notes %}
+        {% set prior = applied_notes[p.plan_id] %}
+        <p class="notice"><b>반영한 개선점</b> · {{ prior.improvement }}
+          <a href="{{ url_for('reviews.page', plan_id=prior.plan_id, _anchor='improve') }}">계획 #{{ prior.plan_id }} 회고</a>
+        </p>
+        {% endif %}
+        <div class="plan-actions">
+          <a class="open-tasks" href="{{ url_for('tasks.board', plan_id=p.plan_id) }}">할 일 관리</a>
+          <a href="{{ url_for('reviews.page', plan_id=p.plan_id) }}">회고 보기</a>
+          <details class="edit-plan">
+            <summary>이 계획 수정</summary>
+            <form method="post" action="{{ url_for('submit') }}">
+              <input type="hidden" name="plan_id" value="{{ p.plan_id }}">
+              <input type="hidden" name="version" value="{{ p.version }}">
+              {{ fields(p) }}
+              <button class="primary full" type="submit">수정 저장</button>
+            </form>
+          </details>
+        </div>
+        <section class="plan-history" aria-label="계획 수정 이력">
+          <h4>수정 이력 <span class="muted">· {{ history|length }}건</span></h4>
+          <ol>
+            {% for v in history %}
+            <li>
+              <div class="rev-label">
+                <b>v{{ v.version }}</b>{% if loop.first %} 현재{% endif %}{% if loop.last %} 최초{% endif %}
+              </div>
+              <div>
+                <strong>{{ v.title }}</strong>
+                <p class="meta">{{ v.start_date }} ~ {{ v.end_date }} · {{ v.priority }} · {{ v.expected_min }}분</p>
+                <p class="rule">{{ v.success_rule }}</p>
+                <p class="meta">저장 시각 <time datetime="{{ v.saved_at }}">{{ v.saved_at[:19]|replace('T',' ') }}</time> (서울)</p>
+              </div>
+            </li>
+            {% endfor %}
+          </ol>
+        </section>
+      </article>
+      {% else %}
+      <p class="empty">아직 등록한 계획이 없습니다. <a href="#new-plan">첫 계획 작성하기</a></p>
+      {% endfor %}
+    </section>
+  </div>
+</main>
 </body>
 </html>

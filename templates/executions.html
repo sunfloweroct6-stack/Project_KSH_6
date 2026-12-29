@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>실행 기록 · {{ task.title }}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='tasks.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='diary.css') }}">
   <style>
     .run-form { display:grid; gap:1rem; min-width:0; }
     .run-form textarea { display:block; font:inherit; font-weight:400; font-size:1rem;
@@ -44,7 +45,7 @@
   </label>
   <button class="primary" type="submit">{{ button }}</button>
 {% endmacro %}
-<header class="top"><nav><b>PLAN / DO / SEE</b><a href="{{ base }}">할 일 목록</a></nav></header>
+<header class="top"><nav>{% include '_brand.html' %}<a href="{{ base }}">할 일 목록</a></nav></header>
 <main>
   <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
   <section class="intro">

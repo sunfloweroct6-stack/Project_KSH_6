@@ -22,6 +22,16 @@
                 나만의 다이어리를 시작하세요.
             </p>
 
+            {% if request.args.get('changed') == '1' %}
+            <div class="success" role="status">
+                비밀번호가 변경되었습니다.
+                새 비밀번호로 다시 로그인해 주세요.
+            </div>
+            {% endif %}
+
+            {% if request.args.get('deleted') == '1' %}
+            <div class="success" role="status">회원 탈퇴가 완료되었습니다.</div>
+            {% endif %}
             {% if error %}
             <div class="error" role="alert">
                 {{ error }}

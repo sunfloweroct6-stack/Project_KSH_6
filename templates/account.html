@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+    <title>계정 관리 | Plan Do See</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='auth.css') }}">
+</head>
+
+<body>
+<main class="auth-container">
+
+    <header class="brand">
+        <span class="eyebrow">PLAN · DO · SEE</span>
+        <h1>계정 관리</h1>
+        <p>{{ current_user.username }} 님의 계정</p>
+    </header>
+
+    <section class="auth-card">
+
+        <h2>비밀번호 변경</h2>
+
+        <p class="description">
+            비밀번호 변경 시 모든 기기에서
+            로그아웃됩니다.
+        </p>
+
+        {% if error %}
+        <div class="error" role="alert">
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="post"
+              action="{{ url_for('account.password') }}">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <label for="current_password">
+                현재 비밀번호
+            </label>
+
+            <input type="password"
+                   id="current_password"
+                   name="current_password"
+                   autocomplete="current-password"
+                   maxlength="128"
+                   required>
+
+            <label for="new_password">
+                새 비밀번호
+            </label>
+
+            <input type="password"
+                   id="new_password"
+                   name="new_password"
+                   autocomplete="new-password"
+                   minlength="12"
+                   maxlength="128"
+                   required>
+
+            <small>12~128자로 입력하세요.</small>
+
+            <label for="confirm_password">
+                새 비밀번호 확인
+            </label>
+
+            <input type="password"
+                   id="confirm_password"
+                   name="confirm_password"
+                   autocomplete="new-password"
+                   minlength="12"
+                   maxlength="128"
+                   required>
+
+            <button type="submit">
+                비밀번호 변경
+            </button>
+
+        </form>
+
+        <p class="auth-link">
+            <a href="{{ url_for('home') }}">
+                다이어리로 돌아가기
+            </a>
+        </p>
+
+    </section>
+
+    <section class="auth-card" style="margin-top:20px">
+        <details>
+            <summary style="color:#991b1b;cursor:pointer">회원 탈퇴</summary>
+            <p>탈퇴하면 이 계정의 계획과 수정 이력, 할 일, 완료·실행 기록, 회고가
+            삭제되고 모든 기기에서 로그아웃됩니다. 앱에서 복구할 수 없습니다.</p>
+            <p>기존 백업과 내려받은 파일은 남습니다.
+            <a href="{{ url_for('exports.download') }}">내 기록 JSON 내보내기</a></p>
+            <form method="post" action="{{ url_for('account.remove_account') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="delete-password">현재 비밀번호</label>
+                <input type="password" id="delete-password" name="password"
+                       autocomplete="current-password" maxlength="128" required>
+                <label for="delete-confirm">확인을 위해 ‘회원탈퇴’를 입력하세요.</label>
+                <input id="delete-confirm" name="confirm_delete" autocomplete="off" required>
+                <button type="submit" style="background:#991b1b">계정과 기록 영구 삭제</button>
+            </form>
+        </details>
+    </section>
+</main>
+</body>
+</html>

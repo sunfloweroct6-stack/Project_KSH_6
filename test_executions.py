@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 import storage
+from legacy_member import Member
 from app import app
 from task_store import create_task, delete_task, list_tasks, set_completed
 from execution_store import read_executions, review_totals, save_execution
@@ -25,11 +26,12 @@ class ExecutionTests(TestCase):
         self.addCleanup(conf.stop)
         with closing(storage.connect()) as db:
             db.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-        self.web = app.test_client()
+        self.member = Member(self, Path(tmp.name))
+        self.web = self.member
         plan = ("임시 계획", "2026-12-28", "2026-12-29", "높음", "기록 보존")
-        self.p = storage.save_plan(0, 0, (*plan, 180))
-        storage.save_plan(self.p, 1, (*plan, 200))
-        self.other = storage.save_plan(0, 0, (*plan, 60))
+        self.p = storage.save_plan(0, 0, (*plan, 180), user_id=self.member.uid)
+        storage.save_plan(self.p, 1, (*plan, 200), user_id=self.member.uid)
+        self.other = storage.save_plan(0, 0, (*plan, 60), user_id=self.member.uid)
         self.t = self.new_task("임시 할 일")
         self.base = f"/plans/{self.p}/tasks"
         self.url = f"{self.base}/{self.t}/logs"
@@ -37,11 +39,11 @@ class ExecutionTests(TestCase):
                          blocker="입력값 점검")
 
     def new_task(self, title):
-        return create_task(self.p, title=title, due_date="2026-12-29",
+        return self.member.call(create_task, self.p, title=title, due_date="2026-12-29",
                            priority="높음", expected_min=30)
 
     def logs(self):
-        return read_executions(self.p, self.t)[1]
+        return self.member.call(read_executions, self.p, self.t)[1]
 
     def add(self, **delta):
         return self.web.post(self.url+"/add", data={**self.form, **delta})
@@ -86,11 +88,11 @@ class ExecutionTests(TestCase):
 
     def test_05_preserve(self):
         """실행을 추가해도 계획 버전, 예상 시간, 완료 상태가 그대로다."""
-        before = (storage.read_plans(), list_tasks(self.p))
+        before = (storage.read_plans(self.member.uid), self.member.call(list_tasks, self.p))
         self.add()
         self.add(started_at="2026-12-28T11:00", ended_at="2026-12-28T11:15")
-        self.assertEqual(before, (storage.read_plans(), list_tasks(self.p)))
-        self.assertEqual(review_totals(self.p), dict(
+        self.assertEqual(before, (storage.read_plans(self.member.uid), self.member.call(list_tasks, self.p)))
+        self.assertEqual(self.member.call(review_totals, self.p), dict(
             planned=1, completed=0, expected_min=30, actual_min=40))
 
     def test_06_double_completion(self):
@@ -101,7 +103,7 @@ class ExecutionTests(TestCase):
             with closing(storage.connect()) as db:
                 n = db.execute("SELECT COUNT(*) FROM task_completions WHERE task_id=?",
                                (self.t,)).fetchone()[0]
-            return (n, review_totals(self.p)["completed"])
+            return (n, self.member.call(review_totals, self.p)["completed"])
         stats = [snapshot()]
         for _ in range(2):
             r = self.web.post(f"{self.base}/{self.t}/complete")
@@ -109,21 +111,21 @@ class ExecutionTests(TestCase):
             stats.append(snapshot())
         self.assertEqual(stats, [(0, 0), (1, 1), (1, 1)])
         self.assertIn("완료 목록 · 1 / 1건", self.web.get(self.url).get_data(as_text=True))
-        self.assertEqual(review_totals(self.p)["actual_min"], 40)
+        self.assertEqual(self.member.call(review_totals, self.p)["actual_min"], 40)
         print("\n[임시 DB] (완료 행, 회고 완료 수) 요청 전 / 1회 / 2회", stats, flush=True)
 
     def test_07_reopen(self):
         """완료를 취소하면 집계는 돌아가고 실행 기록은 남는다."""
         self.add()
-        set_completed(self.p, self.t, True)
-        set_completed(self.p, self.t, False)
-        self.assertEqual(review_totals(self.p)["completed"], 0)
+        self.member.call(set_completed, self.p, self.t, True)
+        self.member.call(set_completed, self.p, self.t, False)
+        self.assertEqual(self.member.call(review_totals, self.p)["completed"], 0)
         self.assertEqual(len(self.logs()), 1)
 
     def test_08_same_interval(self):
         """동일 구간의 재전송 및 동시 저장은 한 번만 반영한다."""
         def submit():
-            return save_execution(self.p, self.t, **self.form)
+            return self.member.call(save_execution, self.p, self.t, **self.form)
         with ThreadPoolExecutor(max_workers=2) as pool:
             replies = [pool.submit(submit) for _ in range(2)]
             self.assertEqual(sorted(job.result() for job in replies), ["same", "saved"])
@@ -150,16 +152,16 @@ class ExecutionTests(TestCase):
         other_t = self.new_task("두 번째 작업")
         wrong = f"{self.base}/{other_t}/logs/{self.logs()[0]['id']}/edit"
         self.assertEqual(self.web.post(wrong, data=self.form).status_code, 404)
-        self.assertEqual(review_totals(self.other)["actual_min"], 0)
+        self.assertEqual(self.member.call(review_totals, self.other)["actual_min"], 0)
 
     def test_11_deleted(self):
         """삭제한 할 일은 목록과 집계에서 제외하고 원래 기록은 보존한다."""
         self.add()
-        set_completed(self.p, self.t, True)
-        delete_task(self.p, self.t)
+        self.member.call(set_completed, self.p, self.t, True)
+        self.member.call(delete_task, self.p, self.t)
         self.assertEqual(self.web.get(self.url).status_code, 404)
         self.assertEqual(self.add().status_code, 404)
-        self.assertEqual(review_totals(self.p), dict(
+        self.assertEqual(self.member.call(review_totals, self.p), dict(
             planned=0, completed=0, expected_min=0, actual_min=0))
         with closing(storage.connect()) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM execution_logs").fetchone()[0], 1)

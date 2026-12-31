@@ -9,6 +9,7 @@ from execution_routes import runs_bp
 from review_routes import reviews_bp
 from diary_export import exports_bp
 from auth_setup import init_auth
+from account_routes import account_bp
 
 app = Flask(__name__)
 app.register_blueprint(tasks_bp)
@@ -17,6 +18,7 @@ app.register_blueprint(reviews_bp)
 app.register_blueprint(exports_bp)
 
 init_auth(app)
+app.register_blueprint(account_bp)
 
 
 @app.get("/")

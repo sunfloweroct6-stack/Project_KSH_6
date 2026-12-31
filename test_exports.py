@@ -8,8 +8,9 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import storage
+from legacy_member import Member
 from app import app
-from check_card5 import WARN, compare, visible
+from check_card5 import compare, visible
 from diary_export import FIELDS, read_export, save_full
 from execution_store import save_execution
 from review_store import create_next_plan, save_review
@@ -31,18 +32,19 @@ class ExportTests(TestCase):
         with closing(storage.connect()) as db:
             db.executescript((base / "schema.sql").read_text(encoding="utf-8"))
         self.schema = json.loads((base / "contracts/pds-schema-v2.json").read_text(encoding="utf-8"))
-        self.web = app.test_client()
+        self.member = Member(self, Path(tmp.name))
+        self.web = self.member
 
     def seed(self, title="계획 검증"):
         args = ("2026-12-28", "2026-12-29", "높음", "이력 확인")
-        self.pid = storage.save_plan(0, 0, ("처음", *args, 20))
-        storage.save_plan(self.pid, 1, (title, *args, 30))
-        self.tid = create_task(self.pid, title=title, due_date=args[1], priority="보통",
+        self.pid = storage.save_plan(0, 0, ("처음", *args, 20), user_id=self.member.uid)
+        storage.save_plan(self.pid, 1, (title, *args, 30), user_id=self.member.uid)
+        self.tid = self.member.call(create_task, self.pid, title=title, due_date=args[1], priority="보통",
                                expected_min=30, tags="테스트, 한글")
-        save_execution(self.pid, self.tid, "2026-12-28T23:50", "2026-12-29T00:15", title)
-        set_completed(self.pid, self.tid, True)
-        save_review(self.pid, 0, title)
-        return create_next_plan(self.pid, 1, dict(
+        self.member.call(save_execution, self.pid, self.tid, "2026-12-28T23:50", "2026-12-29T00:15", title)
+        self.member.call(set_completed, self.pid, self.tid, True)
+        self.member.call(save_review, self.pid, 0, title)
+        return self.member.call(create_next_plan, self.pid, 1, dict(
             title="다음", priority="보통", start_date="2026-12-30", end_date="2026-12-31",
             success_rule="다시 확인", expected_min="40"))
 
@@ -52,9 +54,9 @@ class ExportTests(TestCase):
         return result.get_json()
 
     def test_01_home(self):
-        """첫 화면에 공개 안내와 내보내기 링크, 홈 링크가 남는다."""
+        """첫 화면에 개인정보 안내와 내보내기 링크, 홈 링크가 남는다."""
         page = self.web.get("/").get_data(as_text=True)
-        for text in (WARN, 'href="/export.json"', "JSON 내보내기", "PLAN / DO / SEE"):
+        for text in ("로그인한 회원 본인의 기록만", 'href="/export.json"', "JSON 내보내기", "PLAN / DO / SEE"):
             self.assertIn(text, page)
 
     def test_02_headers(self):
@@ -89,10 +91,10 @@ class ExportTests(TestCase):
     def test_05_deleted(self):
         """웹에서는 삭제 항목을 제외하고 로컬 전체 파일에는 연결된 기록을 보존한다."""
         self.seed()
-        deleted = create_task(self.pid, title="삭제 대상", due_date="2026-12-29",
+        deleted = self.member.call(create_task, self.pid, title="삭제 대상", due_date="2026-12-29",
                               priority="보통", expected_min=10)
-        save_execution(self.pid, deleted, "2026-12-29T14:00", "2026-12-29T14:05", "이전 내용")
-        delete_task(self.pid, deleted)
+        self.member.call(save_execution, self.pid, deleted, "2026-12-29T14:00", "2026-12-29T14:05", "이전 내용")
+        self.member.call(delete_task, self.pid, deleted)
         data = self.doc("?scope=full&include_deleted=1")
         self.assertEqual(data["scope"], "visible")
         self.assertEqual(len(data["tables"]["tasks"]), 1)
@@ -109,7 +111,7 @@ class ExportTests(TestCase):
         self.assertEqual(path.parent, self.root/"exports")
         self.assertEqual(path.stat().st_mode & 0o077, 0)
         with closing(storage.connect()) as db:
-            rows = {k: [dict(r) for r in db.execute(f"SELECT * FROM {k} ORDER BY 1, 2")]
+            rows = {k: [dict(r) for r in db.execute(f"SELECT {', '.join(FIELDS[k].split())} FROM {k} ORDER BY 1, 2")]
                     for k in FIELDS}
         compare(json.loads(path.read_bytes()), rows, "full")
         self.assertIn("한글", path.read_text(encoding="utf-8"))
@@ -119,13 +121,13 @@ class ExportTests(TestCase):
         self.seed()
         before = self.doc()
         for _ in range(2):
-            with app.test_client() as web:
+            with self.member.fresh_client() as web:
                 for url in ("/", f"/plans/{self.pid}/tasks", f"/plans/{self.pid}/review",
                             f"/plans/{self.pid}/tasks/{self.tid}/logs"):
                     self.assertEqual(web.get(url).status_code, 200)
                 compare(web.get("/export.json").get_json(), before["tables"], "visible")
         original = read_export(include_deleted=True)["tables"]
-        set_completed(self.pid, self.tid, False)
+        self.member.call(set_completed, self.pid, self.tid, False)
         with self.assertRaises(SystemExit):
             compare(read_export(include_deleted=True), original, "full")
 
@@ -158,7 +160,12 @@ class ExportTests(TestCase):
         with closing(storage.connect()) as db, db:
             db.execute("ALTER TABLE tasks ADD COLUMN private_note TEXT DEFAULT 'EXCLUDE_ME'")
         with patch.dict(app.config, SECRET_KEY="EXCLUDE_ME"):
-            self.assertNotIn("EXCLUDE_ME", self.web.get("/export.json").get_data(as_text=True))
+            # A rotated signing key requires a fresh login. A redirect is not an export.
+            web = self.member.login()
+            result = web.get("/export.json")
+            self.assertEqual(result.status_code, 200)
+            self.assertEqual(result.mimetype, "application/json")
+            self.assertNotIn("EXCLUDE_ME", result.get_data(as_text=True))
             self.assertNotIn("EXCLUDE_ME", save_full().read_text(encoding="utf-8"))
 
     def test_11_contract(self):
@@ -168,10 +175,17 @@ class ExportTests(TestCase):
         with closing(storage.connect()) as db:
             names = {r[0] for r in db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
-            self.assertEqual(names, set(self.schema["tables"]))
-            self.assertEqual(names, set(FIELDS))
+            self.assertEqual(names, set(self.schema["tables"]) | {"users", "sessions"})
+            self.assertEqual(names, set(FIELDS) | {"users", "sessions"})
+            self.assertEqual(set(FIELDS), set(self.schema["tables"]))
+            self.assertNotIn("user_id", FIELDS["plans"].split())
+            self.assertEqual([r[2] for r in db.execute("PRAGMA index_info(idx_plans_user)")],
+                             ["user_id", "id"])
             for table, definition in self.schema["tables"].items():
                 fields = db.execute(f"PRAGMA table_info({table})").fetchall()
+                if table == "plans":
+                    owner = fields.pop()
+                    self.assertEqual((owner[1], owner[2], owner[3]), ("user_id", "INTEGER", 1))
                 self.assertEqual([r[1] for r in fields], FIELDS[table].split())
                 self.assertEqual([r[1] for r in fields], list(definition["columns"]))
                 for r in fields:
@@ -180,6 +194,9 @@ class ExportTests(TestCase):
                 pk = [r[1] for r in sorted(fields, key=lambda r:r[5]) if r[5]]
                 self.assertEqual(pk, definition["primary_key"])
                 refs = {(r[3], f"{r[2]}.{r[4]}") for r in db.execute(f"PRAGMA foreign_key_list({table})")}
+                if table == "plans":
+                    self.assertIn(("user_id", "users.id"), refs)
+                    refs.remove(("user_id", "users.id"))
                 self.assertEqual(refs, {(r["column"], r["references"]) for r in definition["foreign_keys"]})
                 for index, keys in definition["indexes"].items():
                     self.assertEqual([r[2] for r in db.execute(f"PRAGMA index_info({index})")], keys)
@@ -187,7 +204,11 @@ class ExportTests(TestCase):
     def test_12_missing(self):
         """잘못된 DB 경로에 빈 파일을 만들지 않고 응답에서 서버 경로를 숨긴다."""
         missing = self.root/"missing.sqlite3"
-        with patch.object(storage, "DB", missing):
+        # Simulate the export source disappearing after successful session validation.
+        # Only the exporter receives the missing path. Its real read-only SQL still runs.
+        from types import SimpleNamespace
+        source = SimpleNamespace(DB=missing, SEOUL=storage.SEOUL)
+        with patch("diary_export.storage", source):
             result = self.web.get("/export.json")
         self.assertEqual(result.status_code, 503)
         self.assertFalse(missing.exists())

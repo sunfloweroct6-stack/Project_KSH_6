@@ -2,6 +2,7 @@
 
 import secrets
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 
@@ -33,7 +34,7 @@ class AuthTests(unittest.TestCase):
         self.db_patch.start()
         self.addCleanup(self.db_patch.stop)
 
-        with sqlite3.connect(self.db_path) as db:
+        with closing(sqlite3.connect(self.db_path)) as db, db:
             db.executescript(
                 Path("schema.sql").read_text(
                     encoding="utf-8"
@@ -128,7 +129,7 @@ class AuthTests(unittest.TestCase):
             "test_user_a", self.password
         )
 
-        with sqlite3.connect(self.db_path) as db:
+        with closing(sqlite3.connect(self.db_path)) as db, db:
             stored = db.execute("""
                 SELECT password_hash FROM users
             """).fetchone()[0]
@@ -148,7 +149,7 @@ class AuthTests(unittest.TestCase):
             "test_user_b", self.password
         )
 
-        with sqlite3.connect(self.db_path) as db:
+        with closing(sqlite3.connect(self.db_path)) as db, db:
             hashes = db.execute("""
                 SELECT password_hash
                 FROM users

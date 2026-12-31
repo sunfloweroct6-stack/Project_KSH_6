@@ -4,6 +4,13 @@
 {% if current_user.is_authenticated %}
 <div class="account-menu">
     <span>{{ current_user.username }} 님</span>
+    <a href="{{ url_for('account.settings') }}"
+       style="color:#ffffff;
+              margin:0 12px;
+              font-size:14px;
+              text-decoration:underline;">
+        계정 관리
+    </a>
 
     <form method="post"
           action="{{ url_for('auth.logout') }}"

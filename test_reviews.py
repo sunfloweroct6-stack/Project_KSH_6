@@ -9,6 +9,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 
 import storage
+from legacy_member import Member
 from app import app
 from execution_store import review_totals, save_execution
 from review_store import create_next_plan, read_review, save_review
@@ -26,24 +27,25 @@ class ReviewTests(TestCase):
         self.assertEqual(path, storage.DB)
         with closing(storage.connect()) as db:
             db.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-        self.web = app.test_client()
+        self.member = Member(self, Path(tmp.name))
+        self.web = self.member
         today = datetime.now(storage.SEOUL).date()
         self.a, self.b, self.c = [(today + timedelta(days=x)).isoformat() for x in (-1, 0, 1)]
         data = ("임시 계획", self.a, self.c, "높음", "테스트")
-        self.pid = storage.save_plan(0, 0, (*data, 180))
-        storage.save_plan(self.pid, 1, (*data, 200))
-        self.other = storage.save_plan(0, 0, (*data, 40))
+        self.pid = storage.save_plan(0, 0, (*data, 180), user_id=self.member.uid)
+        storage.save_plan(self.pid, 1, (*data, 200), user_id=self.member.uid)
+        self.other = storage.save_plan(0, 0, (*data, 40), user_id=self.member.uid)
         self.url = f"/plans/{self.pid}/review"
         self.note = "다음 작업에는 검증 시간을 따로 배정한다."
         self.form = dict(title="다음 계획", start_date=self.c, end_date=self.c,
                          priority="보통", success_rule="재확인", expected_min="45", revision="1")
 
     def add(self, title, day, minutes=30, pid=None):
-        return create_task(pid or self.pid, title=title, due_date=day,
+        return self.member.call(create_task, pid or self.pid, title=title, due_date=day,
                            expected_min=minutes, priority="높음")
 
     def log(self, tid, hour, minutes, reason="", pid=None):
-        save_execution(pid or self.pid, tid, f"{self.b}T{hour:02d}:00",
+        self.member.call(save_execution, pid or self.pid, tid, f"{self.b}T{hour:02d}:00",
                        f"{self.b}T{hour:02d}:{minutes:02d}", reason)
 
     def page(self, path=None, **query):
@@ -52,7 +54,7 @@ class ReviewTests(TestCase):
         return result.get_data(as_text=True)
 
     def totals(self):
-        return read_review(self.pid)["totals"]
+        return self.member.call(read_review, self.pid)["totals"]
 
     def save(self, revision=0, note=None):
         return self.web.post(self.url + "/save",
@@ -73,7 +75,7 @@ class ReviewTests(TestCase):
         self.add("대상", self.b)
         deleted = self.add("삭제", self.b)
         self.log(deleted, 9, 10, "사유")
-        delete_task(self.pid, deleted)
+        self.member.call(delete_task, self.pid, deleted)
         other = self.add("다른 계획 작업", self.a, pid=self.other)
         self.log(other, 9, 15, "제외", self.other)
         self.assertEqual(self.totals(), dict(planned=1, completed=0, late=0, blocked=0,
@@ -119,12 +121,12 @@ class ReviewTests(TestCase):
         tid = self.add("두 구간", self.b)
         self.log(tid, 9, 35)
         self.log(tid, 10, 25)
-        set_completed(self.pid, tid, True)
+        self.member.call(set_completed, self.pid, tid, True)
         self.add("미실행", self.c, 15)
         totals = self.totals()
         self.assertEqual(totals, dict(planned=2, completed=1, late=0, blocked=0,
                                       expected_min=45, actual_min=60, delta=15))
-        for key, value in review_totals(self.pid).items():
+        for key, value in self.member.call(review_totals, self.pid).items():
             self.assertEqual(totals[key], value)
         self.assertIn("+15분", self.page(metric="delta"))
         self.assertNotIn("미실행", self.page(metric="actual_min"))
@@ -135,11 +137,11 @@ class ReviewTests(TestCase):
         self.log(self.add("앞", self.a), 10, 40)
         self.add("뒤", self.b)
         self.add("제외", self.c)
-        t = read_review(self.pid, self.a, self.a)["totals"]
+        t = self.member.call(read_review, self.pid, self.a, self.a)["totals"]
         self.assertEqual((t["planned"], t["actual_min"]), (1, 40))
-        self.assertEqual(read_review(self.pid, self.a, self.b)["totals"]["planned"], 2)
-        self.assertEqual(read_review(self.pid, self.c)["totals"]["planned"], 1)
-        self.assertEqual(read_review(self.pid, end=self.a)["totals"]["planned"], 1)
+        self.assertEqual(self.member.call(read_review, self.pid, self.a, self.b)["totals"]["planned"], 2)
+        self.assertEqual(self.member.call(read_review, self.pid, self.c)["totals"]["planned"], 1)
+        self.assertEqual(self.member.call(read_review, self.pid, end=self.a)["totals"]["planned"], 1)
         for q in (dict(start=self.c, end=self.a), dict(start="2026-02-30")):
             self.assertEqual(self.web.get(self.url, query_string=q).status_code, 400)
 
@@ -165,7 +167,7 @@ class ReviewTests(TestCase):
         self.log(tid, 10, 25)
         for _ in range(2):
             self.assertIn(self.note, self.page())
-        data = read_review(self.pid)
+        data = self.member.call(read_review, self.pid)
         self.assertEqual(data["review"]["snapshot"]["actual_min"], 0)
         self.assertEqual(data["totals"]["actual_min"], 25)
         self.assertEqual(data["review"]["snapshot"]["plan_version"], 2)
@@ -179,17 +181,17 @@ class ReviewTests(TestCase):
         self.assertEqual(self.save(1, "과거").status_code, 409)
         self.assertEqual(self.apply().status_code, 409)
         self.assertIn("수정한 내용", self.page())
-        self.assertEqual(len(storage.read_plans()), 2)
+        self.assertEqual(len(storage.read_plans(self.member.uid)), 2)
 
     def test_11_apply(self):
         """다음 계획과 원본 회고를 연결한다. 기존 계획의 두 버전은 보존한다."""
-        before = storage.read_plans()
+        before = storage.read_plans(self.member.uid)
         self.save()
         response = self.apply()
         self.assertEqual(response.status_code, 303)
-        pid = read_review(self.pid)["review"]["next_plan_id"]
+        pid = self.member.call(read_review, self.pid)["review"]["next_plan_id"]
         self.assertEqual(response.location, f"/plans/{pid}/tasks")
-        plans = storage.read_plans()
+        plans = storage.read_plans(self.member.uid)
         self.assertEqual(plans[1:], before)
         self.assertEqual(plans[0][0]["expected_min"], 45)
         self.assertIn("반영한 개선점", self.page("/"))
@@ -199,13 +201,13 @@ class ReviewTests(TestCase):
 
     def test_12_retry(self):
         """두 DB 연결에서 동시에 등록해도 새 계획 번호가 하나다."""
-        save_review(self.pid, 0, self.note)
+        self.member.call(save_review, self.pid, 0, self.note)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(create_next_plan, self.pid, 1, self.form) for _ in range(2)]
+            jobs = [pool.submit(self.member.call, create_next_plan, self.pid, 1, self.form) for _ in range(2)]
             ids = [job.result() for job in jobs]
         self.assertEqual(ids[0], ids[1])
         self.assertEqual(self.apply().location, f"/plans/{ids[0]}/tasks")
-        self.assertEqual(len(storage.read_plans()), 3)
+        self.assertEqual(len(storage.read_plans(self.member.uid)), 3)
 
     def test_13_bad_plan(self):
         """회고를 먼저 저장하고, 잘못된 계획을 제출해도 새 행이 생기지 않는다."""
@@ -214,20 +216,20 @@ class ReviewTests(TestCase):
         for bad in (dict(priority="기타"), dict(start_date=""), dict(end_date=self.a),
                     dict(expected_min="0"), dict(title=" "), dict(success_rule="")):
             self.assertEqual(self.apply(**bad).status_code, 400)
-        self.assertEqual(len(storage.read_plans()), 2)
-        self.assertIsNone(read_review(self.pid)["review"]["next_plan_id"])
+        self.assertEqual(len(storage.read_plans(self.member.uid)), 2)
+        self.assertIsNone(self.member.call(read_review, self.pid)["review"]["next_plan_id"])
 
     def test_14_rollback(self):
         """연결 도중 오류가 생기면 새 계획과 첫 버전도 함께 취소한다."""
         self.save()
-        before = storage.read_plans()
+        before = storage.read_plans(self.member.uid)
         with closing(storage.connect()) as db:
             db.execute("""CREATE TRIGGER fail_link BEFORE UPDATE OF next_plan_id ON reviews
                           BEGIN SELECT RAISE(ABORT, 'test'); END""")
         with self.assertRaises(sqlite3.IntegrityError):
-            create_next_plan(self.pid, 1, self.form)
-        self.assertEqual(storage.read_plans(), before)
-        self.assertIsNone(read_review(self.pid)["review"]["next_plan_id"])
+            self.member.call(create_next_plan, self.pid, 1, self.form)
+        self.assertEqual(storage.read_plans(self.member.uid), before)
+        self.assertIsNone(self.member.call(read_review, self.pid)["review"]["next_plan_id"])
 
     def test_15_escape(self):
         """이름, 막힘 사유, 개선점, 다음 계획명에 입력한 HTML은 텍스트로 표시한다."""
@@ -249,7 +251,7 @@ class ReviewTests(TestCase):
             self.assertEqual(self.web.get(self.url+path).status_code, 405)
             response = self.web.post(self.url+path, headers={"Sec-Fetch-Site": "cross-site"})
             self.assertEqual(response.status_code, 403)
-        self.assertIsNone(read_review(self.pid)["review"])
+        self.assertIsNone(self.member.call(read_review, self.pid)["review"])
 
 
 if __name__ == "__main__":

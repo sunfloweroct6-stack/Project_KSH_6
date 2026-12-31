@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
 import storage
+from legacy_member import Member
 from app import app
 from diary_export import read_export
 from execution_store import read_executions, save_execution
@@ -21,6 +22,7 @@ class Form(HTMLParser):
         self.fields = {}
         self.links = []
         self.feed(self.html)
+        self.actions = [url for url in self.actions if url != "/logout"]
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -43,21 +45,22 @@ class LogChangeTests(TestCase):
         self.assertEqual(storage.DB, path)
         with closing(storage.connect()) as db:
             db.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
-        self.web = app.test_client()
-        self.pid = storage.save_plan(0, 0, ("계획", "2026-12-28", "2026-12-30", "보통", "완료", 60))
+        self.member = Member(self, Path(tmp.name))
+        self.web = self.member
+        self.pid = storage.save_plan(0, 0, ("계획", "2026-12-28", "2026-12-30", "보통", "완료", 60), user_id=self.member.uid)
         self.tid = self.new_task("첫 작업")
         self.base = f"/plans/{self.pid}/tasks/{self.tid}/logs"
         self.start = "2026-12-28T14:24"
         self.end = "2026-12-28T15:24"
-        save_execution(self.pid, self.tid, self.start, self.end, "처음 사유")
+        self.member.call(save_execution, self.pid, self.tid, self.start, self.end, "처음 사유")
         self.id = self.logs()[0]["id"]
         self.item = f"{self.base}/{self.id}"
 
     def logs(self):
-        return read_executions(self.pid, self.tid)[1]
+        return self.member.call(read_executions, self.pid, self.tid)[1]
 
     def new_task(self, title):
-        return create_task(self.pid, title=title, due_date="2026-12-29",
+        return self.member.call(create_task, self.pid, title=title, due_date="2026-12-29",
                            priority="높음", expected_min=60)
 
     def form(self, kind, query=""):
@@ -67,6 +70,7 @@ class LogChangeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         f = Form(response)
         self.assertEqual(len(f.actions), 1)
+        self.assertTrue(f.fields["csrf_token"])
         self.assertTrue(f.fields["stamp"])
         return f
 
@@ -113,7 +117,7 @@ class LogChangeTests(TestCase):
 
     def test_04_duplicate(self):
         """같은 할 일의 기존 구간과 겹치는 동일 시각이면 두 기록을 모두 유지한다."""
-        save_execution(self.pid, self.tid, "2026-12-28T16:00", "2026-12-28T16:40")
+        self.member.call(save_execution, self.pid, self.tid, "2026-12-28T16:00", "2026-12-28T16:40")
         before = self.logs()
         r = self.send(self.form("edit"), started_at="2026-12-28T16:00", ended_at="2026-12-28T16:40")
         self.assertEqual(r.status_code, 400)
@@ -126,7 +130,7 @@ class LogChangeTests(TestCase):
         self.assertIn("notice=unchanged", r.location)
         r = self.send(self.form("edit"), blocker="")
         self.assertEqual(r.status_code, 303)
-        self.assertEqual(read_review(self.pid)["totals"]["blocked"], 0)
+        self.assertEqual(self.member.call(read_review, self.pid)["totals"]["blocked"], 0)
         self.assertEqual(self.logs()[0]["actual_min"], 60)
 
     def test_06_confirmation(self):
@@ -144,21 +148,21 @@ class LogChangeTests(TestCase):
 
     def test_07_only_one(self):
         """완료한 할 일에서도 선택한 실행 한 건만 지우고 이전 계획과 완료 행은 유지한다."""
-        save_execution(self.pid, self.tid, "2026-12-28T18:00", "2026-12-28T18:15")
-        set_completed(self.pid, self.tid, True)
-        before = read_export()["tables"]
+        self.member.call(save_execution, self.pid, self.tid, "2026-12-28T18:00", "2026-12-28T18:15")
+        self.member.call(set_completed, self.pid, self.tid, True)
+        before = self.member.call(read_export)["tables"]
         f = self.form("confirm-delete", "?q=DB")
         r = self.send(f, confirm="yes")
         self.assertEqual(r.status_code, 303)
         self.assertIn("q=DB", r.location)
         self.assertIn("삭제했습니다", Form(self.web.get(r.location)).html)
         self.assertEqual(self.send(f, confirm="yes").status_code, 404)
-        after = read_export()["tables"]
+        after = self.member.call(read_export)["tables"]
         for k in ("plans", "plan_versions", "tasks", "task_completions"):
             self.assertEqual(after[k], before[k])
         row, = self.logs()
         self.assertNotEqual(row["id"], self.id)
-        self.assertEqual(read_review(self.pid)["totals"]["actual_min"], 15)
+        self.assertEqual(self.member.call(read_review, self.pid)["totals"]["actual_min"], 15)
 
     def test_08_stale(self):
         """오래된 수정 화면이나 삭제 확인 창에서는 방금 바꾼 값을 덮어쓸 수 없다."""
@@ -181,21 +185,21 @@ class LogChangeTests(TestCase):
             self.assertEqual(self.web.get(item+"/confirm-delete").status_code, 404)
             self.assertEqual(self.web.post(item+"/delete", data={**f.fields, "confirm":"yes"}).status_code, 404)
         self.assertEqual(len(self.logs()), 1)
-        delete_task(self.pid, self.tid)
+        self.member.call(delete_task, self.pid, self.tid)
         self.assertEqual(self.send(f, confirm="yes").status_code, 404)
 
     def test_10_totals(self):
         """실행 수정·삭제 후 현재 집계와 내보내기는 갱신하고 과거 회고 및 다음 계획은 유지한다."""
-        save_review(self.pid, 0, "작업 계획을 나눠 본다.")
-        nxt = create_next_plan(self.pid, 1, dict(title="다음", start_date="2026-12-31",
+        self.member.call(save_review, self.pid, 0, "작업 계획을 나눠 본다.")
+        nxt = self.member.call(create_next_plan, self.pid, 1, dict(title="다음", start_date="2026-12-31",
             end_date="2026-12-31", priority="높음", expected_min="20", success_rule="확인"))
         self.send(self.form("edit"), ended_at="2026-12-28T15:04", blocker="수정한 사유")
-        review = read_review(self.pid)
+        review = self.member.call(read_review, self.pid)
         self.assertEqual(review["totals"]["actual_min"], 40)
         self.assertEqual(review["review"]["snapshot"]["actual_min"], 60)
         self.assertEqual(self.web.get("/export.json").get_json()["tables"]["execution_logs"][0]["actual_min"], 40)
         self.send(self.form("confirm-delete"), confirm="yes")
-        review = read_review(self.pid)
+        review = self.member.call(read_review, self.pid)
         self.assertEqual((review["totals"]["actual_min"],review["totals"]["blocked"]), (0,0))
         self.assertEqual(review["review"]["next_plan_id"], nxt)
         self.assertEqual(review["review"]["snapshot"]["actual_min"], 60)
@@ -207,7 +211,7 @@ class LogChangeTests(TestCase):
         """삭제하고 같은 구간을 다시 입력해도 이전 확인 폼은 새 기록을 삭제할 수 없다."""
         f = self.form("confirm-delete")
         self.send(f, confirm="yes")
-        save_execution(self.pid, self.tid, self.start, self.end, "처음 사유")
+        self.member.call(save_execution, self.pid, self.tid, self.start, self.end, "처음 사유")
         self.assertIn(self.send(f, confirm="yes").status_code,(404,409))
         self.assertEqual(len(self.logs()),1)
 

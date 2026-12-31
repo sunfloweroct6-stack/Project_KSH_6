@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import storage
+from legacy_member import Member
 from app import app
 from task_store import list_tasks
 
@@ -30,11 +31,12 @@ class TaskWebTests(unittest.TestCase):
         self.today = today.isoformat()
         self.early = (today - timedelta(days=1)).isoformat()
         self.late = (today + timedelta(days=1)).isoformat()
-        self.client = app.test_client()
+        self.member = Member(self, Path(temp.name))
+        self.client = self.member
         data = ("테스트 계획", self.early, self.late, "높음", "검증")
-        self.pid = storage.save_plan(0, 0, (*data, 180))
-        storage.save_plan(self.pid, 1, ("수정한 계획명", *data[1:], 200))
-        self.other = storage.save_plan(0, 0, ("다른 계획", *data[1:], 90))
+        self.pid = storage.save_plan(0, 0, (*data, 180), user_id=self.member.uid)
+        storage.save_plan(self.pid, 1, ("수정한 계획명", *data[1:], 200), user_id=self.member.uid)
+        self.other = storage.save_plan(0, 0, ("다른 계획", *data[1:], 90), user_id=self.member.uid)
         self.base = f"/plans/{self.pid}/tasks"
         self.form = dict(title="자료 확인", tags="기초, DB", expected_min="30",
                          due_date=self.today, priority="보통")
@@ -42,7 +44,7 @@ class TaskWebTests(unittest.TestCase):
     def add(self, **changes):
         response = self.client.post(self.base + "/add", data={**self.form, **changes})
         self.assertEqual(response.status_code, 303)
-        return max(row["id"] for row in list_tasks(self.pid))
+        return max(row["id"] for row in self.member.call(list_tasks, self.pid))
 
     def page(self, **params):
         response = self.client.get(self.base, query_string=params)
@@ -53,7 +55,7 @@ class TaskWebTests(unittest.TestCase):
         """기존 화면과 계획별 링크, 빈 목록을 확인한다."""
         body = self.client.get("/").get_data(as_text=True)
         self.assertIn("계획 등록", body)
-        self.assertIn("지금은 로그인이 없어", body)
+        self.assertIn("로그인한 회원 본인의 기록만", body)
         self.assertIn('href="' + self.base + '"', body)
         self.assertIn('href="/plans/2/tasks"', body)
         self.assertIn("아직 등록한 할 일이 없습니다.", self.page())
@@ -67,19 +69,19 @@ class TaskWebTests(unittest.TestCase):
             self.assertIn("자료 확인", page)
             self.assertIn("예상 30분", page)
             self.assertIn("#DB", page)
-        self.assertEqual(len(list_tasks(self.pid)), 1)
+        self.assertEqual(len(self.member.call(list_tasks, self.pid)), 1)
 
     def test_03_edit(self):
         """같은 ID의 내용만 수정하고 계획 이력은 보존한다."""
-        before = storage.read_plans()
+        before = storage.read_plans(self.member.uid)
         tid = self.add()
         data = {**self.form, "title": "수정한 작업", "expected_min": "50"}
         r = self.client.post(f"{self.base}/{tid}/edit", data=data)
         self.assertEqual(r.status_code, 303)
         self.assertIn("수정한 작업", self.page())
-        row, = list_tasks(self.pid)
+        row, = self.member.call(list_tasks, self.pid)
         self.assertEqual((row["id"], row["expected_min"]), (tid, 50))
-        self.assertEqual(storage.read_plans(), before)
+        self.assertEqual(storage.read_plans(self.member.uid), before)
 
     def test_04_complete_and_reopen(self):
         """두 번 완료해도 완료는 한 건이고, 취소하면 진행 중이다."""
@@ -97,7 +99,7 @@ class TaskWebTests(unittest.TestCase):
         tid = self.add()
         url = f"{self.base}/{tid}/delete"
         self.assertEqual(self.client.post(url).status_code, 400)
-        self.assertEqual(len(list_tasks(self.pid)), 1)
+        self.assertEqual(len(self.member.call(list_tasks, self.pid)), 1)
         self.assertEqual(self.client.post(url, data={"confirm": "yes"}).status_code, 303)
         self.assertNotIn("자료 확인", self.page())
         self.assertEqual(self.client.post(f"{self.base}/{tid}/complete").status_code, 404)
@@ -108,7 +110,7 @@ class TaskWebTests(unittest.TestCase):
         r = self.client.post(self.base + "/add", data=data)
         self.assertEqual(r.status_code, 400)
         self.assertIn("자료 확인", r.get_data(as_text=True))
-        self.assertEqual(list_tasks(self.pid), [])
+        self.assertEqual(self.member.call(list_tasks, self.pid), [])
 
     def test_07_plan_boundaries(self):
         """잘못된 계획 번호, 변경용 GET, 다른 계획의 요청을 거부한다."""
@@ -117,7 +119,7 @@ class TaskWebTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"{self.base}/{tid}/complete").status_code, 405)
         r = self.client.post(f"/plans/{self.other}/tasks/{tid}/complete")
         self.assertEqual(r.status_code, 404)
-        self.assertFalse(list_tasks(self.pid)[0]["is_done"])
+        self.assertFalse(self.member.call(list_tasks, self.pid)[0]["is_done"])
         self.assertNotIn("자료 확인", self.client.get(f"/plans/{self.other}/tasks").get_data(as_text=True))
 
     def test_08_escape(self):

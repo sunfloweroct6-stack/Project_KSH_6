@@ -1,5 +1,6 @@
 """실행 기록 관리. 시각은 서울 기준, 실제 소요 시간의 단위는 분."""
 from contextlib import closing
+from ownership import check_plan
 from hashlib import sha256
 import json
 import re
@@ -35,6 +36,8 @@ def _task(db, plan_id, task_id):
 
 def read_executions(plan_id, task_id):
     with closing(connect()) as db:
+        db.execute("BEGIN")
+        check_plan(db, plan_id)
         task = _task(db, plan_id, task_id)
         rows = db.execute("""
             SELECT * FROM execution_logs WHERE task_id = ?
@@ -68,6 +71,7 @@ def delete_execution(plan_id, task_id, log_id, stamp):
     """계획과 할 일에 속한, 확인 화면에서 본 실행 한 건만 삭제한다."""
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         _task(db, plan_id, task_id)
         row = _current(db, task_id, log_id, stamp or "")
         affected = db.execute(
@@ -87,6 +91,7 @@ def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=No
               minutes, blocker.strip())
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         _task(db, plan_id, task_id)
         if log_id is not None:
             current = _current(db, task_id, log_id, stamp)
@@ -122,6 +127,8 @@ def save_execution(plan_id, task_id, started_at, ended_at, blocker="", log_id=No
 def review_totals(plan_id):
     """실행을 할 일별로 먼저 합쳐 완료 수와 예상 시간이 중복되지 않게 한다."""
     with closing(connect()) as db:
+        db.execute("BEGIN")
+        check_plan(db, plan_id)
         row = db.execute("""
             WITH per_task AS (
                 SELECT l.task_id, SUM(l.actual_min) AS minutes

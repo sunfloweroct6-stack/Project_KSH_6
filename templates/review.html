@@ -113,6 +113,7 @@
         <a class="log-link" href="{{ root }}#improve">전체로 돌아가서 작성 →</a>
       {% else %}
         <form method="post" action="{{ url_for('reviews.save', plan_id=pid) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="revision" value="{{ review.revision if review else 0 }}">
           <label>개선점 한 줄
             <input name="improvement" required maxlength="200" placeholder="다음에는 무엇을 어떻게 바꿀까요?"
@@ -126,6 +127,7 @@
           <h3>새 계획에 적용</h3>
           <p class="meta">위에 저장된 개선점이 새 계획의 별도 항목으로 연결됩니다. 적용 후에는 이 회고가 고정됩니다.</p>
           <form method="post" action="{{ url_for('reviews.apply_note', plan_id=pid) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="revision" value="{{ review.revision }}">
             <label>다음 계획명<input name="title" required maxlength="100" value="{{ submitted.get('title','') }}"></label>
             <div class="pair">

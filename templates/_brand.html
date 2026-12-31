@@ -1,2 +1,29 @@
 <a class="home-link" href="{{ url_for('home') }}" title="계획 작성 화면으로 돌아가기"
    aria-label="PLAN / DO / SEE · 계획 작성 홈"><b>PLAN / DO / SEE</b></a>
+
+{% if current_user.is_authenticated %}
+<div class="account-menu">
+    <span>{{ current_user.username }} 님</span>
+
+    <form method="post"
+          action="{{ url_for('auth.logout') }}"
+          style="display:inline; margin:0;">
+
+        <input type="hidden"
+               name="csrf_token"
+               value="{{ csrf_token() }}">
+
+        <button type="submit"
+                style="background:#ffffff;
+                       color:#1e293b;
+                       border:1px solid #cbd5e1;
+                       border-radius:7px;
+                       padding:8px 14px;
+                       font-size:14px;
+                       font-weight:600;
+                       cursor:pointer;">
+            로그아웃
+        </button>
+    </form>
+</div>
+{% endif %}

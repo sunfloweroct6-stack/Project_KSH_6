@@ -66,6 +66,7 @@
     <aside class="panel">
       <h2>할 일 추가</h2>
       <form method="post" action="{{ url_for('tasks.add', plan_id=p.plan_id, **params) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {{ form_fields(submitted if error and not editing else {}, '할 일 추가') }}
       </form>
     </aside>
@@ -118,6 +119,7 @@
         <div class="actions">
           <a class="run-link" style="display:inline-flex;align-items:center;min-height:42px;padding:0 .65rem;font-weight:600" href="{{ url_for('runs.page', plan_id=p.plan_id, task_id=id, **params) }}">실행 기록</a>
           <form method="post" action="{{ url_for('tasks.reopen' if task.is_done else 'tasks.complete', plan_id=p.plan_id, task_id=id, **params) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="{{ 'secondary' if task.is_done else 'primary' }}">
               {{ '완료 취소' if task.is_done else '완료 처리' }}
             </button>
@@ -125,12 +127,14 @@
           <details {% if editing == id %}open{% endif %}>
             <summary>수정</summary>
             <form method="post" action="{{ url_for('tasks.edit', plan_id=p.plan_id, task_id=id, **params) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               {{ form_fields(submitted if editing == id else task, '수정 저장') }}
             </form>
           </details>
           <details>
             <summary class="danger">삭제</summary>
             <form method="post" action="{{ url_for('tasks.remove', plan_id=p.plan_id, task_id=id, **params) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <p>‘{{ task.title }}’을 목록과 집계에서 제외할까요?</p>
               <button type="submit" class="danger" name="confirm" value="yes">삭제 확인</button>
             </form>

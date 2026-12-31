@@ -1,7 +1,45 @@
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    username TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    password_changed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY NOT NULL,
+    user_id INTEGER NOT NULL
+        REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_sessions_user
+    ON sessions(user_id);
+
 CREATE TABLE IF NOT EXISTS plans (
     id INTEGER PRIMARY KEY,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_plans_user
+    ON plans(user_id, id);
+
+CREATE TRIGGER IF NOT EXISTS plans_require_owner_insert
+BEFORE INSERT ON plans
+WHEN NEW.user_id IS NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Plan owner required');
+END;
+
+CREATE TRIGGER IF NOT EXISTS plans_owner_immutable
+BEFORE UPDATE OF user_id ON plans
+WHEN NEW.user_id IS NOT OLD.user_id
+BEGIN
+    SELECT RAISE(ABORT, 'Plan owner cannot change');
+END;
 
 CREATE TABLE IF NOT EXISTS plan_versions (
     plan_id INTEGER NOT NULL REFERENCES plans(id),

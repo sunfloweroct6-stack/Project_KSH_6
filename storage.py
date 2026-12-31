@@ -16,15 +16,17 @@ def connect():
     return db
 
 
-def read_plans():
+def read_plans(user_id):
     groups = {}
 
     with closing(connect()) as db:
         rows = db.execute("""
-            SELECT *
-            FROM plan_versions
-            ORDER BY plan_id DESC, version DESC
-        """)
+            SELECT v.*
+            FROM plan_versions AS v
+            JOIN plans AS p ON p.id = v.plan_id
+            WHERE p.user_id = ?
+            ORDER BY v.plan_id DESC, v.version DESC
+        """, (user_id,))
 
         for row in rows:
             groups.setdefault(
@@ -34,7 +36,7 @@ def read_plans():
     return list(groups.values())
 
 
-def save_plan(plan_id, old_version, fields):
+def save_plan(plan_id, old_version, fields, *, user_id):
     now = datetime.now(SEOUL).isoformat(
         timespec="seconds"
     )
@@ -44,12 +46,24 @@ def save_plan(plan_id, old_version, fields):
 
         if plan_id == 0:
             cur = db.execute(
-                "INSERT INTO plans(created_at) VALUES (?)",
-                (now,)
+                "INSERT INTO plans(created_at, user_id) VALUES (?, ?)",
+                (now, user_id)
             )
             plan_id = cur.lastrowid
 
         else:
+            owner = db.execute(
+                """
+                SELECT 1
+                FROM plans
+                WHERE id = ? AND user_id = ?
+                """,
+                (plan_id, user_id)
+            ).fetchone()
+
+            if owner is None:
+                raise LookupError("계획을 찾을 수 없습니다.")
+
             current = db.execute(
                 """
                 SELECT MAX(version)

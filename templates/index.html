@@ -37,7 +37,7 @@
   <a href="#plan-list">등록된 계획 ↓</a>
 </nav></header>
 <main>
-  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <p class="privacy">로그인한 회원 본인의 기록만 조회하고 관리할 수 있습니다. 공용 컴퓨터에서는 사용 후 반드시 로그아웃해 주세요.</p>
   <div class="intro">
     <h1>Plan Do See 다이어리</h1>
     <div class="diary-export">
@@ -55,6 +55,7 @@
     <section class="panel" id="new-plan" aria-labelledby="create-heading">
       <h2 id="create-heading">새 계획 등록</h2>
       <form method="post" action="{{ url_for('submit') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {{ fields({}) }}
         <button type="submit" class="primary full">계획 등록</button>
       </form>
@@ -87,6 +88,7 @@
           <details class="edit-plan">
             <summary>이 계획 수정</summary>
             <form method="post" action="{{ url_for('submit') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="plan_id" value="{{ p.plan_id }}">
               <input type="hidden" name="version" value="{{ p.version }}">
               {{ fields(p) }}

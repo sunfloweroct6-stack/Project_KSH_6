@@ -1,5 +1,6 @@
 """카드 2 | 계획에 속한 할 일의 저장과 조회."""
 from contextlib import closing
+from ownership import check_plan
 from datetime import date, datetime
 
 from storage import SEOUL, connect
@@ -37,6 +38,7 @@ def create_task(plan_id, *, title, due_date, priority, expected_min, tags=""):
     now = _now()
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         if not db.execute("SELECT 1 FROM plans WHERE id = ?", (plan_id,)).fetchone():
             raise LookupError("계획을 찾을 수 없습니다.")
         cur = db.execute("""
@@ -51,6 +53,8 @@ def create_task(plan_id, *, title, due_date, priority, expected_min, tags=""):
 def list_tasks(plan_id):
     # 완료 행이 없는 진행 중 할 일도 남기기 위해 LEFT JOIN을 쓴다.
     with closing(connect()) as db:
+        db.execute("BEGIN")
+        check_plan(db, plan_id)
         rows = db.execute("""
             SELECT t.*, c.completed_at, (c.task_id IS NOT NULL) AS is_done
             FROM tasks AS t
@@ -64,6 +68,8 @@ def list_tasks(plan_id):
 def update_task(plan_id, task_id, *, title, due_date, priority, expected_min, tags=""):
     fields = _fields(title, due_date, priority, tags, expected_min)
     with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         cur = db.execute("""
             UPDATE tasks
             SET title = ?, due_date = ?, priority = ?, tags = ?,
@@ -80,6 +86,7 @@ def set_completed(plan_id, task_id, done):
         raise ValueError("완료 여부는 True 또는 False로 전달하세요.")
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         row = db.execute("""
             SELECT id FROM tasks
             WHERE plan_id = ? AND id = ? AND deleted_at IS NULL
@@ -107,6 +114,8 @@ def delete_task(plan_id, task_id):
     # 할 일의 원본은 남기고 현재 완료 상태만 해제한다.
     now = _now()
     with closing(connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        check_plan(db, plan_id)
         cur = db.execute("""
             UPDATE tasks SET deleted_at = ?, updated_at = ?
             WHERE plan_id = ? AND id = ? AND deleted_at IS NULL

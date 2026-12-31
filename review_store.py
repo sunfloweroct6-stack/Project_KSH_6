@@ -1,6 +1,8 @@
 """계획별 회고. 항목별 근거와 화면의 수치를 같은 DB 조회 결과로 계산한다."""
 import json
 from contextlib import closing
+from ownership import check_plan
+from flask_login import current_user
 from datetime import date, datetime
 from storage import SEOUL, connect
 
@@ -47,9 +49,11 @@ def applied_notes():
     """다음 계획 번호로 이전 회고의 개선점을 찾는다."""
     with closing(connect()) as db:
         return {r["next_plan_id"]: dict(r) for r in db.execute("""
-            SELECT plan_id, next_plan_id, improvement FROM reviews
-            WHERE next_plan_id IS NOT NULL
-        """)}
+            SELECT r.plan_id, r.next_plan_id, r.improvement FROM reviews r
+            JOIN plans p ON p.id=r.plan_id
+            JOIN plans n ON n.id=r.next_plan_id
+            WHERE p.user_id=? AND n.user_id=?
+        """, (current_user.id, current_user.id))}
 
 
 def _report(db, pid, today, start="", end=""):
@@ -95,6 +99,7 @@ def read_review(pid, start="", end=""):
     today = datetime.now(SEOUL).date().isoformat()
     with closing(connect()) as db, db:
         db.execute("BEGIN")
+        check_plan(db, pid)
         plan = _plan(db, pid)
         rows, totals = _report(db, pid, today, start, end)
         return dict(p=plan, today=today, rows=rows, totals=totals, review=_review(db, pid))
@@ -106,6 +111,7 @@ def save_review(pid, revision, improvement):
         raise ValueError("개선점은 한 줄로 1~200자까지 입력하세요.")
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, pid)
         plan = _plan(db, pid)
         previous = _review(db, pid)
         if previous and previous["next_plan_id"]:
@@ -147,6 +153,7 @@ def create_next_plan(pid, revision, form):
     fields = _next_fields(form)
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        check_plan(db, pid)
         _plan(db, pid)
         review = _review(db, pid)
         if not review or review["revision"] != revision:
@@ -154,7 +161,7 @@ def create_next_plan(pid, revision, form):
         if review["next_plan_id"]:
             return review["next_plan_id"]
         now = datetime.now(SEOUL).isoformat(timespec="seconds")
-        new_id = db.execute("INSERT INTO plans(created_at) VALUES (?)", (now,)).lastrowid
+        new_id = db.execute("INSERT INTO plans(created_at, user_id) VALUES (?, ?)", (now, current_user.id)).lastrowid
         db.execute("""
             INSERT INTO plan_versions (plan_id, version, title, start_date, end_date,
                                        priority, success_rule, expected_min, saved_at)

@@ -5,7 +5,8 @@ import sqlite3
 from contextlib import closing
 from datetime import datetime
 
-from flask import Blueprint, Response
+from flask import Blueprint, Response, has_request_context
+from flask_login import current_user
 import storage
 
 exports_bp = Blueprint("exports", __name__)
@@ -18,13 +19,6 @@ FIELDS = {
     "execution_logs": "id task_id started_at ended_at actual_min blocker created_at",
     "reviews": "plan_id improvement revision saved_at snapshot_json next_plan_id applied_at",
 }
-PUBLIC_FILTER = {
-    "tasks": " WHERE deleted_at IS NULL",
-    "task_completions": " WHERE task_id IN (SELECT id FROM tasks WHERE deleted_at IS NULL)",
-    "execution_logs": " WHERE task_id IN (SELECT id FROM tasks WHERE deleted_at IS NULL)",
-}
-
-
 def read_export(*, include_deleted=False):
     """하나의 읽기 트랜잭션으로 여섯 테이블의 같은 시점 데이터를 가져온다."""
     uri = storage.DB.resolve().as_uri() + "?mode=ro"
@@ -34,9 +28,25 @@ def read_export(*, include_deleted=False):
         tables = {}
         for table, names in FIELDS.items():
             columns = ", ".join(names.split())
-            where = "" if include_deleted else PUBLIC_FILTER.get(table, "")
+            if include_deleted:
+                if has_request_context():
+                    raise PermissionError("전체 백업은 로컬에서만 가능합니다.")
+                where, params = "", ()
+            else:
+                owned = "SELECT id FROM plans WHERE user_id=?"
+                tasks = f"SELECT id FROM tasks WHERE deleted_at IS NULL AND plan_id IN ({owned})"
+                filters = {
+                    "plans": "id IN (" + owned + ")",
+                    "plan_versions": f"plan_id IN ({owned})",
+                    "tasks": f"id IN ({tasks})",
+                    "task_completions": f"task_id IN ({tasks})",
+                    "execution_logs": f"task_id IN ({tasks})",
+                    "reviews": f"plan_id IN ({owned}) AND (next_plan_id IS NULL OR next_plan_id IN ({owned}))",
+                }
+                where = " WHERE " + filters[table]
+                params = (current_user.id,) * where.count("?")
             order = "1, 2" if table == "plan_versions" else "1"
-            rows = db.execute(f"SELECT {columns} FROM {table}{where} ORDER BY {order}")
+            rows = db.execute(f"SELECT {columns} FROM {table}{where} ORDER BY {order}", params)
             tables[table] = [dict(row) for row in rows]
         now = datetime.now(storage.SEOUL).isoformat(timespec="microseconds")
     return dict(schema_version=2, timezone="Asia/Seoul", time_unit="minute",

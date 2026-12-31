@@ -94,6 +94,7 @@
         <p class="delete-banner">이 실행 기록 한 건을 삭제하면 화면에서 되돌릴 수 없습니다.</p>
         <p class="fine">할 일과 완료 상태는 그대로 남습니다. 이 할 일의 실제 합계는 {{ actual }}분에서 {{ actual - target.actual_min }}분으로 바뀝니다.</p>
         <form method="post" action="{{ url_for('runs.remove', plan_id=pid, task_id=tid, log_id=target.id, **params) }}" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="stamp" value="{{ stamp }}">
           <label class="log-check"><input type="checkbox" name="confirm" value="yes" required>
             기록 #{{ target.id }}의 날짜와 시간을 확인했습니다.</label>
@@ -109,6 +110,7 @@
           {% set action = url_for('runs.save', plan_id=pid, task_id=tid, **params) %}
         {% endif %}
         <form method="post" class="run-form" action="{{ action }}" autocomplete="off">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           {% if mode == 'edit' %}
           <input type="hidden" name="stamp" value="{{ stamp }}">
           <p class="meta">현재 저장된 시간은 {{ target.actual_min }}분입니다. 저장하면 이 기록의 내용만 바뀝니다.</p>

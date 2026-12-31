@@ -1,4 +1,6 @@
 from datetime import date
+from flask_login import current_user
+from flask import abort
 from flask import Flask, redirect, render_template, request, url_for
 from storage import read_plans, save_plan
 
@@ -6,6 +8,7 @@ from task_routes import tasks_bp
 from execution_routes import runs_bp
 from review_routes import reviews_bp
 from diary_export import exports_bp
+from auth_setup import init_auth
 
 app = Flask(__name__)
 app.register_blueprint(tasks_bp)
@@ -13,12 +16,14 @@ app.register_blueprint(runs_bp)
 app.register_blueprint(reviews_bp)
 app.register_blueprint(exports_bp)
 
+init_auth(app)
+
 
 @app.get("/")
 def home():
     return render_template(
         "index.html",
-        groups=read_plans()
+        groups=read_plans(current_user.id)
     )
 
 
@@ -81,8 +86,12 @@ def submit():
         saved_id = save_plan(
             plan_id,
             version,
-            fields
+            fields,
+            user_id=current_user.id
         )
+
+    except LookupError:
+        abort(404)
 
     except ValueError as error:
         return str(error), 409

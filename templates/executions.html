@@ -49,6 +49,17 @@
     .entry .number { color:var(--muted); }
     .delete-banner { margin-top:1rem; color:#8d2d23; font-weight:650; }
     @media(max-width:400px){.run-form input[type="datetime-local"] {font-size:.89rem;padding-inline:.3rem}}
+
+    .run-form .duration { min-width:0; padding:14px; background:#f3f6f6; border-radius:10px; }
+    .duration-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; margin:10px 0; }
+    .run-form .duration-row button { width:100%; min-width:0; padding:8px 0; min-height:42px;
+      background:white; color:#243647; border:1px solid #b8c5cd; border-radius:8px; font-size:.93rem; }
+    .run-form .duration-row button:hover { border-color:#17685f; }
+    .run-form .duration-row button[aria-pressed="true"] { background:#185951; color:white; }
+    .duration-row button:focus-visible { outline:3px solid #3475b4; outline-offset:2px; }
+    .run-form .duration-custom { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+    .run-form .duration-custom input { margin:0; width:6rem; min-width:0; flex:1 1 5rem; }
+    .duration-note { font-size:.88rem; line-height:1.55; color:#344f54; margin-top:9px; }
   </style>
 </head>
 <body>
@@ -62,7 +73,7 @@
 {% endmacro %}
 <header class="top"><nav>{% include '_brand.html' %}<a href="{{ base }}">할 일 목록</a></nav></header>
 <main>
-  <p class="privacy">지금은 로그인이 없어 링크를 아는 사람은 누구나 볼 수 있습니다. 남이 봐도 괜찮은 내용만 넣으세요</p>
+  <p class="privacy">로그인한 회원 본인의 기록만 조회하고 관리할 수 있습니다. 공용 컴퓨터에서는 사용 후 반드시 로그아웃해 주세요.</p>
   <section class="intro">
     <div>
       <div class="kicker">PLAN #{{ pid }} · {{ task.plan_title }} &nbsp; / &nbsp; 할 일 #{{ tid }}</div>
@@ -119,6 +130,19 @@
             <input type="datetime-local" name="started_at" step="60" required
                    value="{{ values.get('started_at','')[:16]|replace(' ','T') }}">
           </label>
+          <div class="duration" hidden role="group" aria-label="소요 시간 선택">
+            <strong>소요 시간</strong>
+            <div class="duration-row">
+              <button type="button" data-min="5">5분</button>
+              <button type="button" data-min="10">10분</button>
+              <button type="button" data-min="15">15분</button>
+              <button type="button" data-min="30">30분</button>
+            </div>
+            <label class="duration-custom">사용자 지정(분)
+              <input type="number" min="1" step="1" inputmode="numeric" placeholder="예: 25">
+            </label>
+            <div class="duration-note" role="status" aria-live="polite"></div>
+          </div>
           <label>종료 일시
             <input type="datetime-local" name="ended_at" step="60" required
                    value="{{ values.get('ended_at','')[:16]|replace(' ','T') }}">
@@ -172,5 +196,6 @@
     </section>
   </div>
 </main>
+  <script src="{{ url_for('static', filename='duration.js') }}" defer></script>
 </body>
 </html>
